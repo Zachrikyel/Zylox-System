@@ -1059,9 +1059,9 @@ function Calculator() {
         stickersToggle: 'mid',    // 600
         otherPackagingToggle: 'min', // 2.500
         isFreeShipping: true,
-        supportsNeeded: true,
-        supportsFragility: 'some',
-        supportsAmount: 'few',
+        supportsNeeded: false,
+        supportsFragility: 'none',
+        supportsAmount: 'none',
         packagingMaterialName: 'Kraft',
         packagingTargetCost: 3800,
         _packagingLabel: 'Caja Corrugado Kraft ($3.800)'
@@ -1091,8 +1091,8 @@ function Calculator() {
         stickersToggle: false,
         otherPackagingToggle: false,
         isFreeShipping: false,
-        supportsNeeded: true,
-        supportsFragility: 'some',
+        supportsNeeded: false,
+        supportsFragility: 'none',
         supportsAmount: 'none',
         packagingMaterialName: '23x16',
         packagingFallbackName: 'Tela blanca',
