@@ -153,11 +153,14 @@ function calculateQuote(params) {
   const step12Base = costMaterial + costEnergy + costWear;
   const failureRiskPremium = step12Base * effectiveFailureRisk;
 
-  // Helper para opciones de 3 niveles (Max, Mid, Min)
-  const getTieredCost = (val, maxCost) => {
-    if (val === true || val === 'max') return maxCost;
-    if (val === 'mid') return maxCost / 2;
-    if (val === 'min') return maxCost / 4;
+  // Helper para opciones de 3 niveles (Max, Mid, Min) — acepta número o { max, mid, min }
+  const getTieredCost = (val, costConfig) => {
+    const tiers = (typeof costConfig === 'object' && costConfig !== null)
+      ? costConfig
+      : { max: costConfig, mid: costConfig / 2, min: costConfig / 4 };
+    if (val === true || val === 'max') return tiers.max;
+    if (val === 'mid') return tiers.mid;
+    if (val === 'min') return tiers.min;
     return 0;
   };
 
@@ -169,12 +172,14 @@ function calculateQuote(params) {
   costSupplies += getTieredCost(logistics.additionalsToggle, SYSTEM_CONFIG.EXTRAS_FLAT_COST);
   costSupplies += getTieredCost(labor.brushToggle, SYSTEM_CONFIG.BRUSH_COST);
   costSupplies += getTieredCost(labor.superglueToggle, SYSTEM_CONFIG.SUPERGLUE_COST);
+  costSupplies += getTieredCost(labor.resinToggle, SYSTEM_CONFIG.RESIN_COST);
   const suppliesBeforeOtherRate = costSupplies;
   if (labor.otherSuppliesToggle) costSupplies *= (1 + SYSTEM_CONFIG.OTHER_SUPPLIES_RATE);
   const otherSuppliesExtra = costSupplies - suppliesBeforeOtherRate; // el peso real que agrega el +10%
-  // Imanes del inventario: cantidad × precio unitario de cada línea (no lleva el % de Otro/Varios, es costo exacto)
+  // Imanes y NFC del inventario: cantidad × precio unitario de cada línea (no lleva el % de Otro/Varios, es costo exacto)
   const magnetsInventoryCost = (labor.magnets || []).reduce((sum, m) => sum + (Number(m.qty) || 0) * (Number(m.unitCost) || 0), 0);
-  costSupplies += magnetsInventoryCost;
+  const nfcInventoryCost = (labor.nfc || []).reduce((sum, n) => sum + (Number(n.qty) || 0) * (Number(n.unitCost) || 0), 0);
+  costSupplies += magnetsInventoryCost + nfcInventoryCost;
   const materiaPrima = costMaterial + costSupplies;
 
   // Mano de obra (tiempo real de post-proceso/operador) — va a Costos Operativos, es tu pago por hora, no reposición.
@@ -201,6 +206,8 @@ function calculateQuote(params) {
   packagingExtras += getTieredCost(logistics.bubbleToggle, SYSTEM_CONFIG.BUBBLE_COST);
   packagingExtras += getTieredCost(logistics.glueToggle, SYSTEM_CONFIG.GLUE_COST);
   packagingExtras += getTieredCost(logistics.vinipelToggle, SYSTEM_CONFIG.VINIPEL_COST);
+  packagingExtras += getTieredCost(logistics.labelsToggle, SYSTEM_CONFIG.LABELS_COST);
+  packagingExtras += getTieredCost(logistics.stickersToggle, SYSTEM_CONFIG.STICKERS_COST);
   packagingCost += packagingExtras;
   const reposicionOtros = packagingCost; // envío queda aparte, es pass-through (ver logisticsCosts)
   const logisticsCosts = shippingCost + packagingCost;
@@ -211,7 +218,7 @@ function calculateQuote(params) {
 
   // Cargo Adicional (imanes/llaveros) — informativo: ya está incluido dentro de materiaPrima/costSupplies arriba,
   // esta variable NO se vuelve a sumar, solo sirve para mostrar el desglose en el resumen.
-  const extrasCost = logistics.additionalsToggle ? SYSTEM_CONFIG.EXTRAS_FLAT_COST : 0;
+  const extrasCost = getTieredCost(logistics.additionalsToggle, SYSTEM_CONFIG.EXTRAS_FLAT_COST);
 
   const baseCost = baseCostPrelim;
 
@@ -272,6 +279,9 @@ function calculateQuote(params) {
     materiaPrima,
     reposicionOtros,
     costOperativo,
+    presetKey: labor.presetKey || null,
+    presetName: labor.presetName || null,
+    presetIcon: labor.presetIcon || null,
     etiquetas: {
       precioACobrar: etiquetaPrecioACobrar,
       materiaPrima: etiquetaMateriaPrima,
@@ -292,12 +302,23 @@ function calculateQuote(params) {
         magnets: getTieredCost(logistics.additionalsToggle, SYSTEM_CONFIG.EXTRAS_FLAT_COST),
         brush: getTieredCost(labor.brushToggle, SYSTEM_CONFIG.BRUSH_COST),
         superglue: getTieredCost(labor.superglueToggle, SYSTEM_CONFIG.SUPERGLUE_COST),
+        resin: getTieredCost(labor.resinToggle, SYSTEM_CONFIG.RESIN_COST),
         magnetsInventory: magnetsInventoryCost,
+        nfcInventory: nfcInventoryCost,
         otherRate: labor.otherSuppliesToggle ? otherSuppliesExtra : 0
       },
       labor: costLabor,
       packaging: packagingCost,
       packagingExtras,
+      packagingDetail: {
+        base: logistics.packagingCost || 0,
+        bubble: getTieredCost(logistics.bubbleToggle, SYSTEM_CONFIG.BUBBLE_COST),
+        glue: getTieredCost(logistics.glueToggle, SYSTEM_CONFIG.GLUE_COST),
+        vinipel: getTieredCost(logistics.vinipelToggle, SYSTEM_CONFIG.VINIPEL_COST),
+        labels: getTieredCost(logistics.labelsToggle, SYSTEM_CONFIG.LABELS_COST),
+        stickers: getTieredCost(logistics.stickersToggle, SYSTEM_CONFIG.STICKERS_COST),
+        otherPackaging: getTieredCost(logistics.otherPackagingToggle, SYSTEM_CONFIG.OTHER_PACKAGING_COST)
+      },
       extras: extrasCost,
       shipping: shippingCost
     }

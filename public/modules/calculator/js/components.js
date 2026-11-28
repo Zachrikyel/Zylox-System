@@ -289,7 +289,7 @@ window.loadDashboardStats = async () => {
 function Calculator() {
   const Icons = getIcons();
   const { formatCurrency, parseDecimalHours, parseTimeInput } = window.Formatters;
-  const { PRINTERS, NOZZLES, MATERIALS, SHIPPING_OPTIONS, PACKAGING, PACKAGING_BAG, PACKAGING_ROOTS, FILAMENT_ROOTS, MAGNET_ROOTS, COMPLEXITY_LEVELS, GATEWAYS, SYSTEM_CONFIG } = window.SICMA_CONSTANTS;
+  const { PRINTERS, NOZZLES, MATERIALS, SHIPPING_OPTIONS, PACKAGING, PACKAGING_BAG, PACKAGING_ROOTS, FILAMENT_ROOTS, MAGNET_ROOTS, NFC_ROOTS, COMPLEXITY_LEVELS, GATEWAYS, SYSTEM_CONFIG } = window.SICMA_CONSTANTS;
 
   // ESTADO INICIAL ORIGINAL
   if (!window.calculatorState) {
@@ -297,19 +297,22 @@ function Calculator() {
       step: 1,
       config: { kwhPrice: 920, printer: 'p1s', nozzle: 0.4, material: 'pla', materialCostPerKg: 75000, amsMode: false, fanToggle: false },
       print: { printHours: 0, materialCost: 0, coolMinutes: 18, isPiece: 'single', plateCount: 1, supportsNeeded: false, supportsFragility: 'none', supportsAmount: 'none', colorSlots: [{ materialId: null, grams: 0 }] },
-      labor: { complexity: 'simple', primerToggle: false, lacquerToggle: false, sandingToggle: false, paintToggle: false, brushToggle: false, otherSuppliesToggle: false, superglueToggle: false, magnets: [{ materialId: null, unitCost: 0, qty: 0 }] },
-      logistics: { shipping: 'pickup', packagingType: 'box', packagingSize: 'small', packagingCustom: 0, packagingMaterialId: null, packagingCost: 0, packagingIsCustom: false, shippingCustom: 0, additionalsToggle: false, isFreeShipping: false, otherPackagingToggle: false, bubbleToggle: false, glueToggle: false, vinipelToggle: false },
+      labor: { complexity: 'simple', primerToggle: false, lacquerToggle: false, sandingToggle: false, paintToggle: false, brushToggle: false, resinToggle: false, otherSuppliesToggle: false, superglueToggle: false, magnets: [{ materialId: null, unitCost: 0, qty: 0 }], nfc: [{ materialId: null, unitCost: 0, qty: 0 }] },
+      logistics: { shipping: 'pickup', packagingType: 'box', packagingSize: 'small', packagingCustom: 0, packagingMaterialId: null, packagingCost: 0, packagingIsCustom: false, shippingCustom: 0, additionalsToggle: false, isFreeShipping: false, otherPackagingToggle: false, bubbleToggle: false, glueToggle: false, vinipelToggle: false, labelsToggle: false, stickersToggle: false },
       pricing: { gateway: 'wompi', profitMargin: 25, additionalCharge: 0 },
       results: null
     };
   }
   const state = window.calculatorState;
 
-  const renderTieredToggle = (label, prop, category, maxCost, isLabor = false) => {
+  const renderTieredToggle = (label, prop, category, costConfig, isLabor = false) => {
     const val = state[category][prop];
     const isActive = val !== false && val !== 'none';
     const activeVal = val === true ? 'max' : val;
     const catUpper = category.charAt(0).toUpperCase() + category.slice(1);
+    const tiers = (typeof costConfig === 'object' && costConfig !== null)
+      ? costConfig
+      : { max: costConfig, mid: costConfig / 2, min: costConfig / 4 };
     
     return `<div class="p-3 bg-zinc-800 rounded-lg flex flex-col gap-2">
       <div class="flex items-center justify-between">
@@ -322,9 +325,9 @@ function Calculator() {
       </div>
       ${isActive ? `
       <div class="grid grid-cols-3 gap-1 mt-1 animate-fade-in">
-        <button onclick="update${catUpper}('${prop}', 'max')" class="py-1 rounded border text-[10px] font-semibold transition ${activeVal === 'max' ? 'border-purple-500 bg-purple-500/20 text-purple-400' : 'border-zinc-700 text-zinc-500'}">$$$<br>$${formatCurrency(maxCost)}</button>
-        <button onclick="update${catUpper}('${prop}', 'mid')" class="py-1 rounded border text-[10px] font-semibold transition ${activeVal === 'mid' ? 'border-green-500 bg-green-500/20 text-green-400' : 'border-zinc-700 text-zinc-500'}">$$<br>$${formatCurrency(maxCost/2)}</button>
-        <button onclick="update${catUpper}('${prop}', 'min')" class="py-1 rounded border text-[10px] font-semibold transition ${activeVal === 'min' ? 'border-cyan-500 bg-cyan-500/20 text-cyan-400' : 'border-zinc-700 text-zinc-500'}">$<br>$${formatCurrency(maxCost/4)}</button>
+        <button onclick="update${catUpper}('${prop}', 'max')" class="py-1 rounded border text-[10px] font-semibold transition ${activeVal === 'max' ? 'border-purple-500 bg-purple-500/20 text-purple-400' : 'border-zinc-700 text-zinc-500'}">$$$<br>$${formatCurrency(tiers.max)}</button>
+        <button onclick="update${catUpper}('${prop}', 'mid')" class="py-1 rounded border text-[10px] font-semibold transition ${activeVal === 'mid' ? 'border-green-500 bg-green-500/20 text-green-400' : 'border-zinc-700 text-zinc-500'}">$$<br>$${formatCurrency(tiers.mid)}</button>
+        <button onclick="update${catUpper}('${prop}', 'min')" class="py-1 rounded border text-[10px] font-semibold transition ${activeVal === 'min' ? 'border-cyan-500 bg-cyan-500/20 text-cyan-400' : 'border-zinc-700 text-zinc-500'}">$<br>$${formatCurrency(tiers.min)}</button>
       </div>
       ` : ''}
     </div>`;
@@ -616,6 +619,165 @@ function Calculator() {
     document.body.appendChild(modal);
   };
 
+  // --- NFC del inventario (paso 3, Insumos: Funcional=3 > NFC=91 > Circular=92, Rectangular=93) ---
+  const NFC_GROUPS = [{ key: 'circular', label: 'Circulares' }, { key: 'rectangular', label: 'Rectangulares' }];
+  const cleanNfcName = (name) => String(name || '').replace(/^NFC\s+/i, '').trim();
+  const getNfcOptions = () => {
+    let loading = false, error = false;
+    const groups = NFC_GROUPS.map(g => {
+      const rootId = NFC_ROOTS[g.key];
+      if (!rootId) { error = true; return { ...g, items: [] }; }
+      const cached = state._materialOptions && state._materialOptions[rootId];
+      if (!cached) { loading = true; loadMaterialOptions(rootId); return { ...g, items: [] }; }
+      if (cached.error) error = true;
+      return { ...g, items: cached.items || [] };
+    });
+    return { loading, error, groups };
+  };
+  window.addNfcLine = () => {
+    state.labor.nfc = state.labor.nfc || [];
+    state.labor.nfc.push({ materialId: null, unitCost: 0, qty: 0 });
+    renderCalculatorWithScroll();
+  };
+  window.removeNfcLine = (i) => {
+    if (!state.labor.nfc || state.labor.nfc.length <= 1) {
+      state.labor.nfc = [{ materialId: null, unitCost: 0, qty: 0 }];
+    } else {
+      state.labor.nfc.splice(i, 1);
+    }
+    renderCalculatorWithScroll();
+  };
+  window.selectNfc = (i, value) => {
+    const line = state.labor.nfc[i];
+    const all = getNfcOptions().groups.flatMap(g => g.items);
+    const item = all.find(m => String(m.id) === String(value));
+    line.materialId = item ? item.id : null;
+    line.unitCost = item ? (Number(item.cost_per_unit) || 0) : 0;
+    if (item && (!line.qty || line.qty <= 0)) line.qty = 1;
+    renderCalculatorWithScroll();
+  };
+  window.updateNfcQty = (i, value) => {
+    state.labor.nfc[i].qty = Math.max(0, parseInt(value, 10) || 0);
+    renderCalculatorWithScroll();
+  };
+
+  window.openNfcPicker = (lineIndex) => {
+    window.closeCyberPicker();
+    const no = getNfcOptions();
+    const currentId = state.labor.nfc[lineIndex]?.materialId;
+    let activeTab = 'all';
+    let searchTerm = '';
+
+    const renderNfcList = () => {
+      const q = searchTerm.trim().toLowerCase();
+      const visibleGroups = no.groups
+        .filter(g => activeTab === 'all' || g.key === activeTab)
+        .map(g => ({
+          ...g,
+          filtered: g.items.filter(it => !q || (it.display_name || '').toLowerCase().includes(q))
+        }))
+        .filter(g => g.filtered.length > 0);
+
+      if (visibleGroups.length === 0) {
+        return `<div class="text-center py-8 text-zinc-600 font-mono text-xs uppercase tracking-widest">Sin resultados</div>`;
+      }
+
+      return visibleGroups.map(g => `
+        <div class="space-y-1.5">
+          <div class="text-[10px] font-mono text-purple-400 uppercase tracking-widest px-1 pt-1 flex items-center justify-between">
+            <span>// ${g.label}</span>
+            <span class="text-zinc-600">${g.filtered.length}</span>
+          </div>
+          ${g.filtered.map(it => {
+            const isSel = String(currentId) === String(it.id);
+            const noStock = Number(it.current_quantity) <= 0;
+            const label = cleanNfcName(it.display_name);
+            return `
+              <div onclick="selectNfc(${lineIndex}, '${it.id}'); closeCyberPicker();"
+                   class="cyber-picker-item ${isSel ? 'is-selected' : ''} p-3 flex items-center justify-between gap-3">
+                <div class="min-w-0 flex-1">
+                  <div class="text-xs font-bold text-white uppercase tracking-wide truncate flex items-center gap-2">
+                    ${isSel ? '<span class="text-[#39FF14]">▸</span>' : ''}
+                    <span class="truncate">${label}</span>
+                  </div>
+                  <div class="text-[10px] font-mono mt-0.5 ${noStock ? 'text-amber-400' : 'text-zinc-500'}">
+                    ${noStock ? '⚠️ SIN STOCK' : `STOCK: ${formatCurrency(it.current_quantity)} u.`}
+                  </div>
+                </div>
+                <div class="text-right shrink-0">
+                  <div class="text-xs font-mono font-bold text-[#39FF14]">$${formatCurrency(it.cost_per_unit)}</div>
+                  <div class="text-[9px] font-mono text-zinc-500 uppercase">c/u</div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `).join('<div class="my-2 border-t border-zinc-800/60"></div>');
+    };
+
+    const updateTabsUI = () => {
+      ['all', 'circular', 'rectangular'].forEach(tab => {
+        const btn = document.getElementById(`nfc-tab-${tab}`);
+        if (!btn) return;
+        if (tab === activeTab) {
+          btn.className = 'flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider bg-purple-600 text-white font-bold';
+        } else {
+          btn.className = 'flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider bg-zinc-800 text-zinc-400 hover:text-white';
+        }
+      });
+    };
+
+    window._setNfcPickerTab = (tab) => {
+      activeTab = tab;
+      updateTabsUI();
+      const listEl = document.getElementById('cyber-picker-list');
+      if (listEl) listEl.innerHTML = renderNfcList();
+    };
+
+    window._filterNfcPicker = (val) => {
+      searchTerm = val;
+      const listEl = document.getElementById('cyber-picker-list');
+      if (listEl) listEl.innerHTML = renderNfcList();
+    };
+
+    const totalCount = no.groups.reduce((acc, g) => acc + g.items.length, 0);
+    const modal = document.createElement('div');
+    modal.id = 'zylox-cyber-picker';
+    modal.className = 'fixed inset-0 z-[250] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in';
+    modal.onclick = (e) => { if (e.target === modal) window.closeCyberPicker(); };
+    modal.innerHTML = `
+      <div class="bg-zinc-900 border border-purple-500/40 w-full max-w-md max-h-[82vh] flex flex-col p-0 shadow-2xl">
+        <div class="p-4 border-b border-zinc-800 shrink-0 space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-[10px] font-mono text-purple-400 uppercase tracking-widest">// INVENTARIO · FUNCIONAL</div>
+              <h3 class="text-sm font-black text-white uppercase italic">Seleccionar NFC</h3>
+            </div>
+            <span class="text-[10px] font-mono text-[#39FF14] bg-[#39FF14]/10 border border-[#39FF14]/30 px-2 py-0.5">${totalCount} OPCIONES</span>
+          </div>
+          <div class="flex gap-1">
+            <button id="nfc-tab-all" onclick="window._setNfcPickerTab('all')" class="flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider bg-purple-600 text-white font-bold">Todos</button>
+            <button id="nfc-tab-circular" onclick="window._setNfcPickerTab('circular')" class="flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider bg-zinc-800 text-zinc-400 hover:text-white">Circulares</button>
+            <button id="nfc-tab-rectangular" onclick="window._setNfcPickerTab('rectangular')" class="flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider bg-zinc-800 text-zinc-400 hover:text-white">Rectangulares</button>
+          </div>
+          <div class="relative">
+            <input type="text" oninput="window._filterNfcPicker(this.value)"
+              class="w-full h-10 bg-black/70 border border-zinc-700 px-3 text-xs font-mono text-white focus:outline-none placeholder-zinc-600"
+              placeholder="Buscar NFC..." autofocus />
+          </div>
+        </div>
+        <div id="cyber-picker-list" class="flex-1 overflow-y-auto p-3 space-y-3 no-scrollbar">
+          ${renderNfcList()}
+        </div>
+        <div class="p-3 border-t border-zinc-800 flex gap-2 shrink-0">
+          ${currentId ? `<button onclick="selectNfc(${lineIndex}, ''); closeCyberPicker();" class="flex-1 py-2.5 bg-zinc-800 border border-zinc-700 text-zinc-400 hover:text-red-400 text-xs font-bold uppercase">Limpiar</button>` : ''}
+          <button onclick="closeCyberPicker()" class="flex-1 py-2.5 bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-white text-xs font-bold uppercase">Cerrar</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  };
+
   window.removeColorSlot = (index) => {
     if (index === 0) return; // el primero es obligatorio, no se quita
     state.print.colorSlots.splice(index, 1);
@@ -829,62 +991,80 @@ function Calculator() {
 
   else if (state.step === 3) {
     // --- PRESETS DE PRODUCTO ---
+    const getPresetTierCost = (val, costConfig) => {
+      const tiers = (typeof costConfig === 'object' && costConfig !== null)
+        ? costConfig
+        : { max: costConfig, mid: costConfig / 2, min: costConfig / 4 };
+      if (val === true || val === 'max') return tiers.max;
+      if (val === 'mid') return tiers.mid;
+      if (val === 'min') return tiers.min;
+      return 0;
+    };
+
     const PRODUCT_PRESETS = {
       guardianes: {
         name: 'Guardianes Legendarios',
         icon: '🛡️',
         color: 'purple',
         complexity: 'easy',
-        primerToggle: true,
-        lacquerToggle: true,
-        sandingToggle: true,
-        paintToggle: true,
-        brushToggle: true,
-        otherSuppliesToggle: false,
+        primerToggle: 'max',      // 7.000
+        lacquerToggle: 'max',     // 6.000
+        sandingToggle: 'mid',     // 500
+        paintToggle: 'max',       // 7.500
+        brushToggle: 'max',       // 1.500
         superglueToggle: false,
         additionalsToggle: false,
+        resinToggle: false,
+        otherSuppliesToggle: false,
         shipping: 'local',
         packagingType: 'box',
         packagingSize: 'large',
         packagingCustom: 0,
+        bubbleToggle: 'max',      // 800
+        glueToggle: 'max',        // 400
+        vinipelToggle: 'max',     // 500
+        labelsToggle: 'max',      // 840
+        stickersToggle: 'max',    // 900
         otherPackagingToggle: false,
-        bubbleToggle: true,
-        glueToggle: true,
-        vinipelToggle: true,
         isFreeShipping: true,
         supportsNeeded: false,
         supportsFragility: 'none',
         supportsAmount: 'none',
-        packagingMaterialName: 'Kraft 70x100',
-        _packagingLabel: 'Corrugado Kraft 70x100'
+        packagingMaterialName: 'Kraft',
+        packagingTargetCost: 4300,
+        _packagingLabel: 'Caja Corrugado Kraft ($4.300)'
       },
       pokeballs: {
         name: 'Pokeballs',
         icon: '🔴',
         color: 'red',
         complexity: 'easy',
-        primerToggle: true,
-        lacquerToggle: true,
-        sandingToggle: true,
-        paintToggle: true,
-        brushToggle: true,
-        otherSuppliesToggle: false,
-        superglueToggle: true,
+        primerToggle: 'mid',      // 3.500
+        lacquerToggle: 'mid',     // 3.000
+        sandingToggle: 'max',     // 1.000
+        paintToggle: 'min',       // 1.875
+        superglueToggle: 'mid',   // 300
+        brushToggle: 'mid',       // 750
         additionalsToggle: false,
+        resinToggle: false,
+        otherSuppliesToggle: false,
         shipping: 'local',
         packagingType: 'box',
         packagingSize: 'medium',
         packagingCustom: 0,
-        otherPackagingToggle: true,
-        bubbleToggle: true,
-        glueToggle: true,
-        vinipelToggle: true,
+        bubbleToggle: 'mid',      // 300
+        glueToggle: 'max',        // 400
+        vinipelToggle: 'max',     // 500
+        labelsToggle: 'mid',      // 540
+        stickersToggle: 'mid',    // 600
+        otherPackagingToggle: 'min', // 2.500
         isFreeShipping: true,
         supportsNeeded: true,
         supportsFragility: 'some',
         supportsAmount: 'few',
-        packagingMaterialName: 'Industrial 50x70',
-        _packagingLabel: 'Industrial 50x70 2mm'
+        packagingMaterialName: 'Kraft',
+        packagingTargetCost: 3800,
+        _packagingLabel: 'Caja Corrugado Kraft ($3.800)'
       },
       llaveros: {
         name: 'Llaveros',
@@ -896,23 +1076,27 @@ function Calculator() {
         sandingToggle: false,
         paintToggle: false,
         brushToggle: false,
-        otherSuppliesToggle: true,
-        superglueToggle: true,
-        additionalsToggle: true,
+        additionalsToggle: 'max', // 2.000
+        superglueToggle: 'mid',   // 300
+        resinToggle: 'mid',       // 1.000
+        otherSuppliesToggle: true, // +10%
         shipping: 'pickup',
         packagingType: 'bag',
         packagingSize: 'tela',
         packagingCustom: 0,
-        otherPackagingToggle: false,
         bubbleToggle: false,
         glueToggle: false,
         vinipelToggle: false,
+        labelsToggle: false,
+        stickersToggle: false,
+        otherPackagingToggle: false,
         isFreeShipping: false,
         supportsNeeded: true,
         supportsFragility: 'some',
         supportsAmount: 'none',
-        packagingMaterialName: 'Tela blanca 12x17',
-        _packagingLabel: 'Bolsa Tela blanca 12x17cm'
+        packagingMaterialName: '23x16',
+        packagingFallbackName: 'Tela blanca',
+        _packagingLabel: 'Bolsa Tela blanca 23x16cm'
       }
     };
 
@@ -922,6 +1106,9 @@ function Calculator() {
       if (!preset) return;
       // Marcar preset activo
       state._activePreset = presetKey;
+      state.labor.presetKey = presetKey;
+      state.labor.presetName = preset.name;
+      state.labor.presetIcon = preset.icon;
       // Soportes (step 2)
       state.print.supportsNeeded = !!preset.supportsNeeded;
       state.print.supportsFragility = preset.supportsFragility || 'none';
@@ -933,6 +1120,7 @@ function Calculator() {
       state.labor.sandingToggle = preset.sandingToggle;
       state.labor.paintToggle = preset.paintToggle;
       state.labor.brushToggle = preset.brushToggle;
+      state.labor.resinToggle = preset.resinToggle || false;
       state.labor.otherSuppliesToggle = !!preset.otherSuppliesToggle;
       state.labor.superglueToggle = preset.superglueToggle;
       // Margen según complejidad
@@ -949,20 +1137,37 @@ function Calculator() {
       state.logistics.bubbleToggle = preset.bubbleToggle;
       state.logistics.glueToggle = preset.glueToggle;
       state.logistics.vinipelToggle = preset.vinipelToggle;
+      state.logistics.labelsToggle = preset.labelsToggle || false;
+      state.logistics.stickersToggle = preset.stickersToggle || false;
 
-      // Auto-seleccionar el material de empaque por nombre
+      // Auto-seleccionar el material de empaque por nombre y/o costo objetivo
       state.logistics.packagingMaterialId = null;
-      state.logistics.packagingCost = 0;
+      state.logistics.packagingCost = preset.packagingTargetCost || 0;
       state.logistics.packagingIsCustom = false;
-      if (preset.packagingMaterialName) {
+      if (preset.packagingMaterialName || preset.packagingTargetCost) {
         const rootId = PACKAGING_ROOTS[preset.packagingType];
         await loadMaterialOptions(rootId);
         const cached = state._materialOptions && state._materialOptions[rootId];
         if (cached && !cached.error) {
-          const match = cached.items.find(p => p.display_name && p.display_name.toLowerCase().includes(preset.packagingMaterialName.toLowerCase()));
+          const nameKey = (preset.packagingMaterialName || '').toLowerCase();
+          const fallbackKey = (preset.packagingFallbackName || '').toLowerCase();
+          const targetCost = preset.packagingTargetCost ? Math.round(Number(preset.packagingTargetCost)) : null;
+          let match = null;
+          if (nameKey && targetCost) {
+            match = cached.items.find(p => p.display_name && p.display_name.toLowerCase().includes(nameKey) && Math.round(Number(p.cost_per_unit)) === targetCost);
+          }
+          if (!match && targetCost) {
+            match = cached.items.find(p => Math.round(Number(p.cost_per_unit)) === targetCost);
+          }
+          if (!match && nameKey) {
+            match = cached.items.find(p => p.display_name && p.display_name.toLowerCase().includes(nameKey));
+          }
+          if (!match && fallbackKey) {
+            match = cached.items.find(p => p.display_name && p.display_name.toLowerCase().includes(fallbackKey));
+          }
           if (match) {
             state.logistics.packagingMaterialId = match.id;
-            state.logistics.packagingCost = Number(match.cost_per_unit) || 0;
+            state.logistics.packagingCost = Number(match.cost_per_unit) || preset.packagingTargetCost || 0;
           }
         }
       }
@@ -972,6 +1177,9 @@ function Calculator() {
 
     window.clearPreset = () => {
       state._activePreset = null;
+      state.labor.presetKey = null;
+      state.labor.presetName = null;
+      state.labor.presetIcon = null;
       renderCalculatorWithScroll();
     };
 
@@ -1004,28 +1212,121 @@ function Calculator() {
 
         ${isPresetsPanel ? `
         <!-- PRESETS PANEL -->
-        <div class="space-y-3">
-          <p class="text-xs text-zinc-500 font-mono">Selecciona un preset para autoconfigurar complejidad, acabados, logística y envío.</p>
+        <div class="space-y-4">
+          <p class="text-xs text-zinc-500 font-mono">Selecciona un preset para autoconfigurar complejidad, insumos, empaque y materiales de embalaje. Desliza dentro de cada tarjeta para ver su detalle completo.</p>
           ${Object.entries(PRODUCT_PRESETS).map(([key, preset]) => {
             const isActive = state._activePreset === key;
             const c = presetColors[preset.color];
             const complexityLabel = COMPLEXITY_LEVELS[preset.complexity]?.name || preset.complexity;
+            const marginMap = { simple: 25, easy: 30, medium: 35, hard: 40 };
+            const presetMargin = marginMap[preset.complexity] || 30;
+
+            const suppliesItems = [
+              preset.primerToggle && { label: 'Primer', cost: getPresetTierCost(preset.primerToggle, SYSTEM_CONFIG.PRIMER_COST) },
+              preset.lacquerToggle && { label: 'Laca', cost: getPresetTierCost(preset.lacquerToggle, SYSTEM_CONFIG.LACQUER_COST) },
+              preset.sandingToggle && { label: 'Lija', cost: getPresetTierCost(preset.sandingToggle, SYSTEM_CONFIG.SANDING_COST) },
+              preset.paintToggle && { label: 'Pintura', cost: getPresetTierCost(preset.paintToggle, SYSTEM_CONFIG.PAINT_COST) },
+              preset.additionalsToggle && { label: 'Llaveros', cost: getPresetTierCost(preset.additionalsToggle, SYSTEM_CONFIG.EXTRAS_FLAT_COST) },
+              preset.superglueToggle && { label: 'Superbonder', cost: getPresetTierCost(preset.superglueToggle, SYSTEM_CONFIG.SUPERGLUE_COST) },
+              preset.brushToggle && { label: 'Pinceles', cost: getPresetTierCost(preset.brushToggle, SYSTEM_CONFIG.BRUSH_COST) },
+              preset.resinToggle && { label: 'Resina', cost: getPresetTierCost(preset.resinToggle, SYSTEM_CONFIG.RESIN_COST) }
+            ].filter(Boolean);
+            const suppliesBaseTotal = suppliesItems.reduce((acc, it) => acc + it.cost, 0);
+            const suppliesOtherExtra = preset.otherSuppliesToggle ? Math.round(suppliesBaseTotal * SYSTEM_CONFIG.OTHER_SUPPLIES_RATE) : 0;
+            const suppliesTotal = suppliesBaseTotal + suppliesOtherExtra;
+
+            const packagingItems = [
+              preset.bubbleToggle && { label: 'Papel Burbuja', cost: getPresetTierCost(preset.bubbleToggle, SYSTEM_CONFIG.BUBBLE_COST) },
+              preset.glueToggle && { label: 'Colbón', cost: getPresetTierCost(preset.glueToggle, SYSTEM_CONFIG.GLUE_COST) },
+              preset.vinipelToggle && { label: 'Vinipel', cost: getPresetTierCost(preset.vinipelToggle, SYSTEM_CONFIG.VINIPEL_COST) },
+              preset.labelsToggle && { label: 'Etiquetas', cost: getPresetTierCost(preset.labelsToggle, SYSTEM_CONFIG.LABELS_COST) },
+              preset.stickersToggle && { label: 'Stickers', cost: getPresetTierCost(preset.stickersToggle, SYSTEM_CONFIG.STICKERS_COST) },
+              preset.otherPackagingToggle && { label: 'Otro/Varios', cost: getPresetTierCost(preset.otherPackagingToggle, SYSTEM_CONFIG.OTHER_PACKAGING_COST) }
+            ].filter(Boolean);
+            const packagingExtrasTotal = packagingItems.reduce((acc, it) => acc + it.cost, 0);
+            const shippingObj = SHIPPING_OPTIONS.find(s => s.id === preset.shipping);
+            const shippingLabel = shippingObj ? `${shippingObj.name} (${shippingObj.cost === 0 ? 'Gratis' : '$' + formatCurrency(shippingObj.cost)})` : preset.shipping;
+
             return `
-            <button onclick="applyPreset('${key}')" class="w-full p-4 rounded-xl border-2 transition-all text-left relative overflow-hidden ${isActive ? c.border + ' ' + c.bg + ' shadow-lg ' + c.glow : 'border-zinc-700 bg-zinc-800 hover:border-zinc-600'}">
-              ${isActive ? '<div class="absolute top-2 right-3 text-[10px] font-black uppercase tracking-widest ' + c.text + '">✓ ACTIVO</div>' : ''}
-              <div class="flex items-center gap-3 mb-2">
-                <span class="text-2xl">${preset.icon}</span>
-                <span class="text-lg font-bold text-white">${preset.name}</span>
+            <div class="preset-card w-full border-2 transition-all text-left relative overflow-hidden ${isActive ? c.border + ' ' + c.bg + ' shadow-lg ' + c.glow : 'border-zinc-700 bg-zinc-900/90 hover:border-zinc-500'}">
+              <!-- Cabecera fija del Preset -->
+              <div onclick="applyPreset('${key}')" class="p-4 border-b border-zinc-800/80 flex items-center justify-between gap-3 cursor-pointer hover:bg-white/[0.02] transition-colors">
+                <div class="flex items-center gap-3 min-w-0">
+                  <span class="text-2xl shrink-0">${preset.icon}</span>
+                  <div class="min-w-0">
+                    <div class="text-base font-black text-white uppercase italic truncate">${preset.name}</div>
+                    <div class="text-[11px] font-mono text-zinc-400">Complejidad: <span class="text-white font-bold">${complexityLabel}</span> · Margen <span class="text-cyan-400 font-bold">${presetMargin}%</span></div>
+                  </div>
+                </div>
+                <button onclick="event.stopPropagation(); applyPreset('${key}')" class="px-3 py-1.5 text-[10px] font-mono font-bold uppercase tracking-widest shrink-0 ${isActive ? 'bg-[#39FF14] text-black' : 'bg-zinc-800 text-zinc-300 border border-zinc-700 hover:border-purple-500 hover:text-white'}">
+                  ${isActive ? '✓ ACTIVO' : 'APLICAR'}
+                </button>
               </div>
-              <div class="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-zinc-400 ml-9">
-                <div>• Complejidad: <span class="text-white font-semibold">${complexityLabel}</span></div>
-                <div>• Insumos: <span class="text-white font-semibold">${[preset.primerToggle && 'Primer', preset.lacquerToggle && 'Laca', preset.sandingToggle && 'Lija', preset.paintToggle && 'Pintura', preset.brushToggle && 'Pinceles', preset.superglueToggle && 'Superbonder', preset.additionalsToggle && 'Llaveros', preset.otherSuppliesToggle && 'Otros'].filter(Boolean).join(', ') || 'Ninguno'}</span></div>
-                <div>• Envío: <span class="text-white font-semibold">${preset.shipping === 'pickup' ? 'Recogida' : preset.shipping === 'local' ? 'Local' : 'Nacional'}</span></div>
-                <div>• Empaque: <span class="text-white font-semibold">${preset.packagingType === 'box' ? '📦 Caja' : '🎒 Bolsa'}${preset._packagingLabel ? ' - ' + preset._packagingLabel : ''}</span></div>
-                <div>• Embalaje: <span class="text-white font-semibold">${[preset.otherPackagingToggle && 'Otro/Varios', preset.bubbleToggle && 'Burbuja', preset.glueToggle && 'Colbón', preset.vinipelToggle && 'Vinipel'].filter(Boolean).join(', ') || 'Ninguno'}</span></div>
-                <div>• Envío Gratis: <span class="${preset.isFreeShipping ? 'text-green-400' : 'text-zinc-600'}">${preset.isFreeShipping ? 'Sí' : 'No'}</span></div>
+
+              <!-- Cuerpo con Scroll Interno -->
+              <div class="preset-scroll max-h-56 overflow-y-auto p-4 space-y-3 text-xs">
+                <!-- Bloque 1: Insumos -->
+                <div class="bg-black/40 border border-zinc-800/90 p-3 space-y-2">
+                  <div class="flex items-center justify-between border-b border-zinc-800 pb-1.5">
+                    <span class="text-[10px] font-mono font-bold uppercase tracking-widest text-purple-400">🎨 Insumos (${suppliesItems.length + (preset.otherSuppliesToggle ? 1 : 0)})</span>
+                    <span class="text-[11px] font-mono font-bold text-[#39FF14]">$${formatCurrency(suppliesTotal)}</span>
+                  </div>
+                  ${suppliesItems.length > 0 || preset.otherSuppliesToggle ? `
+                  <div class="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px]">
+                    ${suppliesItems.map(it => `
+                      <div class="flex items-center justify-between border-b border-zinc-800/40 py-0.5">
+                        <span class="text-zinc-400">${it.label}</span>
+                        <span class="font-mono text-white font-semibold">$${formatCurrency(it.cost)}</span>
+                      </div>
+                    `).join('')}
+                    ${preset.otherSuppliesToggle ? `
+                      <div class="col-span-2 flex items-center justify-between pt-1 text-amber-400">
+                        <span class="font-semibold">Otro/Varios (+10%)</span>
+                        <span class="font-mono font-bold">+$${formatCurrency(suppliesOtherExtra)}</span>
+                      </div>
+                    ` : ''}
+                  </div>
+                  ` : `<div class="text-[11px] text-zinc-500 font-mono">Ninguno</div>`}
+                </div>
+
+                <!-- Bloque 2: Logística y Empaque -->
+                <div class="bg-black/40 border border-zinc-800/90 p-3 space-y-1.5">
+                  <div class="text-[10px] font-mono font-bold uppercase tracking-widest text-cyan-400 border-b border-zinc-800 pb-1.5">📦 Logística y Empaque</div>
+                  <div class="grid grid-cols-1 gap-1 text-[11px]">
+                    <div class="flex items-center justify-between">
+                      <span class="text-zinc-400">Presentación</span>
+                      <span class="font-semibold text-white">${preset.packagingType === 'box' ? '📦' : '🎒'} ${preset._packagingLabel || preset.packagingMaterialName}</span>
+                    </div>
+                    <div class="flex items-center justify-between">
+                      <span class="text-zinc-400">Envío</span>
+                      <span class="font-mono text-white font-semibold">${shippingLabel}</span>
+                    </div>
+                    <div class="flex items-center justify-between">
+                      <span class="text-zinc-400">Envío Gratis en tienda</span>
+                      <span class="font-mono font-bold ${preset.isFreeShipping ? 'text-[#39FF14]' : 'text-zinc-500'}">${preset.isFreeShipping ? 'SÍ' : 'NO'}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Bloque 3: Materiales de Embalaje -->
+                <div class="bg-black/40 border border-zinc-800/90 p-3 space-y-2">
+                  <div class="flex items-center justify-between border-b border-zinc-800 pb-1.5">
+                    <span class="text-[10px] font-mono font-bold uppercase tracking-widest text-amber-400">🛡️ Materiales de Embalaje (${packagingItems.length})</span>
+                    <span class="text-[11px] font-mono font-bold text-[#39FF14]">$${formatCurrency(packagingExtrasTotal)}</span>
+                  </div>
+                  ${packagingItems.length > 0 ? `
+                  <div class="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px]">
+                    ${packagingItems.map(it => `
+                      <div class="flex items-center justify-between border-b border-zinc-800/40 py-0.5">
+                        <span class="text-zinc-400">${it.label}</span>
+                        <span class="font-mono text-white font-semibold">$${formatCurrency(it.cost)}</span>
+                      </div>
+                    `).join('')}
+                  </div>
+                  ` : `<div class="text-[11px] text-zinc-500 font-mono">Ninguno</div>`}
+                </div>
               </div>
-            </button>`;
+            </div>`;
           }).join('')}
 
           ${state._activePreset ? `
@@ -1052,7 +1353,8 @@ function Calculator() {
             ${renderTieredToggle('Llaveros', 'additionalsToggle', 'logistics', SYSTEM_CONFIG.EXTRAS_FLAT_COST, true)}
             ${renderTieredToggle('Superbonder', 'superglueToggle', 'labor', SYSTEM_CONFIG.SUPERGLUE_COST, true)}
             ${renderTieredToggle('Pinceles', 'brushToggle', 'labor', SYSTEM_CONFIG.BRUSH_COST, true)}
-            <div class="p-3 bg-zinc-800 rounded-lg flex flex-col gap-2 border border-amber-500/30"><div class="flex items-center gap-1.5"><span class="text-xs font-semibold">Otro/Varios</span></div><div class="flex items-center justify-between"><span class="text-[11px] text-amber-400">+10%</span><button onclick="updateLabor('otherSuppliesToggle', ${!state.labor.otherSuppliesToggle})" class="w-11 h-6 rounded-full transition relative shrink-0 ${state.labor.otherSuppliesToggle ? 'bg-amber-500' : 'bg-zinc-700'}"><div class="absolute top-1 left-1 w-4 h-4 bg-white rounded-full transition ${state.labor.otherSuppliesToggle ? 'translate-x-5' : ''}"></div></button></div></div>
+            ${renderTieredToggle('Resina', 'resinToggle', 'labor', SYSTEM_CONFIG.RESIN_COST, true)}
+            <div class="col-span-2 px-3 py-2 bg-zinc-800 rounded-lg flex items-center justify-between border border-amber-500/30"><div class="flex items-center gap-2"><span class="text-xs font-semibold">Otro/Varios</span><span class="text-[11px] font-mono text-amber-400">+10%</span></div><button onclick="updateLabor('otherSuppliesToggle', ${!state.labor.otherSuppliesToggle})" class="w-11 h-6 rounded-full transition relative shrink-0 ${state.labor.otherSuppliesToggle ? 'bg-amber-500' : 'bg-zinc-700'}"><div class="absolute top-1 left-1 w-4 h-4 bg-white rounded-full transition ${state.labor.otherSuppliesToggle ? 'translate-x-5' : ''}"></div></button></div>
           </div>
           <div class="pt-4 mt-4 border-t border-zinc-800">
             <h3 class="text-sm font-bold text-white mb-3">Imanes</h3>
@@ -1097,6 +1399,49 @@ function Calculator() {
               </div>` : ''}`;
             })()}
           </div>
+          <div class="pt-4 mt-4 border-t border-zinc-800">
+            <h3 class="text-sm font-bold text-white mb-3">NFC</h3>
+            ${(() => {
+              if (!state.labor.nfc || state.labor.nfc.length === 0) {
+                state.labor.nfc = [{ materialId: null, unitCost: 0, qty: 0 }];
+              }
+              const no = getNfcOptions();
+              const lines = state.labor.nfc;
+              const total = lines.reduce((a, n) => a + (Number(n.qty) || 0) * (Number(n.unitCost) || 0), 0);
+              const allItems = no.groups.flatMap(g => g.items);
+              if (no.loading) return `<div class="p-4 bg-zinc-800 rounded-lg text-sm text-zinc-500 flex items-center gap-2">⏳ Cargando NFC de tu inventario...</div>`;
+              if (no.error && allItems.length === 0) return `<div class="p-4 bg-red-500/10 border border-red-500/30 rounded-lg text-sm text-red-400">⚠️ No pude conectar con tu inventario de NFC.</div>`;
+              if (allItems.length === 0) return `<div class="p-4 bg-amber-500/10 border border-amber-500/30 rounded-lg text-sm text-amber-400">⚠️ Todavía no tienes NFC cargados en tu inventario.</div>`;
+              return `<div class="space-y-3">
+                ${lines.map((n, i) => {
+                  const selItem = allItems.find(x => String(x.id) === String(n.materialId));
+                  const noStock = selItem && Number(selItem.current_quantity) <= 0;
+                  return `
+                <div class="flex gap-2 items-center">
+                  <div onclick="openNfcPicker(${i})" class="cyber-select-trigger flex-1 min-w-0 px-3 py-3 flex items-center justify-between gap-2">
+                    <div class="min-w-0 flex-1 flex items-center gap-2">
+                      ${selItem ? `
+                        <span class="text-xs font-bold text-white uppercase truncate">${cleanNfcName(selItem.display_name)}</span>
+                        ${noStock ? '<span class="text-[10px] text-amber-400 shrink-0">⚠️</span>' : ''}
+                      ` : `<span class="text-xs font-mono text-zinc-500 uppercase">Selecciona NFC...</span>`}
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                      ${selItem ? `<span class="text-[11px] font-mono font-bold text-[#39FF14]">$${formatCurrency(selItem.cost_per_unit)}</span>` : ''}
+                      <span class="text-purple-400 text-xs font-mono">▾</span>
+                    </div>
+                  </div>
+                  <input type="text" inputmode="numeric" value="${n.qty || ''}" oninput="window.calculatorState.labor.nfc[${i}].qty = Math.max(0, parseInt(this.value, 10) || 0)" onblur="updateNfcQty(${i}, this.value)" class="w-16 bg-zinc-800 border border-zinc-700 rounded-lg px-2 py-3 text-sm text-cyan-400 font-bold text-right focus:outline-none focus:border-cyan-500" placeholder="u" maxlength="4" />
+                  ${lines.length > 1 || n.materialId ? `<button onclick="removeNfcLine(${i})" class="text-zinc-500 hover:text-red-400 px-2 text-lg">✕</button>` : `<div class="w-7"></div>`}
+                </div>`;
+                }).join('')}
+              </div>
+              <button onclick="addNfcLine()" class="mt-3 text-sm text-cyan-400 font-semibold">+ Agregar NFC</button>
+              ${lines.some(n => n.materialId && n.qty > 0) ? `<div class="mt-4 pt-4 border-t border-zinc-800 space-y-1">
+                ${lines.filter(n => n.materialId && n.qty > 0).map(n => { const it = allItems.find(x => String(x.id) === String(n.materialId)); return `<div class="flex justify-between text-xs"><span class="text-zinc-500">${n.qty} × ${it ? cleanNfcName(it.display_name) : '?'}</span><span class="text-zinc-300 font-mono">${formatCurrency(n.qty * n.unitCost)}</span></div>`; }).join('')}
+                <div class="flex justify-between text-sm pt-1"><span class="text-white font-bold">Total NFC</span><span class="text-cyan-400 font-mono font-bold">${formatCurrency(total)}</span></div>
+              </div>` : ''}`;
+            })()}
+          </div>
           <p class="text-xs text-zinc-500 mt-3">💡 Activa solo los que aplican. "Otro/Varios" suma 10% sobre el total de insumos activos (imprevistos, repetición de una capa, etc).</p>
         </div>
         `}
@@ -1136,6 +1481,8 @@ function Calculator() {
               ${renderTieredToggle('Papel Burbuja', 'bubbleToggle', 'logistics', SYSTEM_CONFIG.BUBBLE_COST, false)}
               ${renderTieredToggle('Colbón', 'glueToggle', 'logistics', SYSTEM_CONFIG.GLUE_COST, false)}
               ${renderTieredToggle('Vinipel', 'vinipelToggle', 'logistics', SYSTEM_CONFIG.VINIPEL_COST, false)}
+              ${renderTieredToggle('Etiquetas', 'labelsToggle', 'logistics', SYSTEM_CONFIG.LABELS_COST, false)}
+              ${renderTieredToggle('Stickers', 'stickersToggle', 'logistics', SYSTEM_CONFIG.STICKERS_COST, false)}
               ${renderTieredToggle('Otro/Varios', 'otherPackagingToggle', 'logistics', SYSTEM_CONFIG.OTHER_PACKAGING_COST, false)}
             </div>
             <p class="text-xs text-zinc-500 mt-3">💡 Montos temporales, pendientes de ajuste</p>
@@ -1194,24 +1541,45 @@ function Calculator() {
         <div class="bg-zinc-900 rounded-2xl border border-zinc-800 overflow-hidden mb-5">
           <div class="bg-zinc-800 p-3 text-center"><span class="text-xs font-bold text-zinc-400 uppercase">Resumen de Producción</span></div>
           <div class="p-5 space-y-3 text-sm">
+            ${(r.presetName || state.labor.presetName) ? `
+            <div class="flex justify-between items-center bg-purple-500/10 border border-purple-500/30 px-3 py-2">
+              <span class="text-purple-400 text-xs font-bold uppercase tracking-wider">⚡ Preset Aplicado</span>
+              <span class="font-mono text-white font-bold text-xs">${r.presetIcon || state.labor.presetIcon || ''} ${r.presetName || state.labor.presetName}</span>
+            </div>` : `
+            <div class="flex justify-between items-center">
+              <span class="text-zinc-400">⚙️ Modo Configuración</span>
+              <span class="font-mono text-zinc-300 font-bold text-xs">🔧 Manual</span>
+            </div>`}
             <div class="flex justify-between"><span class="text-zinc-400">⏱️ Tiempo Total</span><span class="font-mono text-white font-bold">${r.totalProductionTime.toFixed(1)}h</span></div>
             <div class="flex justify-between"><span class="text-zinc-400">⚡ Luz${state.config.fanToggle ? ' (incl. ventilador)' : ''}</span><span class="font-mono text-white font-bold">${formatCurrency(r.breakdown.energy)}</span></div>
             <div class="flex justify-between"><span class="text-zinc-400">🔧 Máquina</span><span class="font-mono text-white font-bold">${formatCurrency(r.breakdown.wear)}</span></div>
-            <div class="flex justify-between"><span class="text-zinc-400">📦 Material PLA${state.print.supportsAmount !== 'none' ? ' (incl. soportes extra)' : ''}</span><span class="font-mono text-white font-bold">${formatCurrency(r.breakdown.material)}</span></div>
+            <div class="flex justify-between"><span class="text-zinc-400">📦 Material ${(state.config.material || 'PLA').toUpperCase()}${state.print.supportsAmount !== 'none' ? ' (incl. soportes extra)' : ''}</span><span class="font-mono text-white font-bold">${formatCurrency(r.breakdown.material)}</span></div>
             <div class="flex justify-between"><span class="text-zinc-400">🎲 Prima de Riesgo (margen de error)</span><span class="font-mono text-white font-bold">${formatCurrency(r.breakdown.failureRiskPremium)}</span></div>
-            <div class="pt-2 mt-1 border-t border-zinc-800"><span class="text-zinc-400 text-xs uppercase font-bold">🎨 Insumos</span></div>
+            <div class="pt-2 mt-1 border-t border-zinc-800 flex justify-between"><span class="text-zinc-400 text-xs uppercase font-bold">🎨 Insumos</span><span class="font-mono text-white font-bold">${formatCurrency(r.breakdown.supplies)}</span></div>
             ${r.breakdown.suppliesDetail.primer > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Primer</span><span class="font-mono text-white">${formatCurrency(r.breakdown.suppliesDetail.primer)}</span></div>` : ''}
             ${r.breakdown.suppliesDetail.lacquer > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Laca</span><span class="font-mono text-white">${formatCurrency(r.breakdown.suppliesDetail.lacquer)}</span></div>` : ''}
             ${r.breakdown.suppliesDetail.sanding > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Lija</span><span class="font-mono text-white">${formatCurrency(r.breakdown.suppliesDetail.sanding)}</span></div>` : ''}
             ${r.breakdown.suppliesDetail.paint > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Pintura</span><span class="font-mono text-white">${formatCurrency(r.breakdown.suppliesDetail.paint)}</span></div>` : ''}
-            ${r.breakdown.suppliesDetail.magnets > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Imanes/Llaveros</span><span class="font-mono text-white">${formatCurrency(r.breakdown.suppliesDetail.magnets)}</span></div>` : ''}
+            ${r.breakdown.suppliesDetail.magnets > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Llaveros</span><span class="font-mono text-white">${formatCurrency(r.breakdown.suppliesDetail.magnets)}</span></div>` : ''}
             ${r.breakdown.suppliesDetail.brush > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Pinceles</span><span class="font-mono text-white">${formatCurrency(r.breakdown.suppliesDetail.brush)}</span></div>` : ''}
             ${r.breakdown.suppliesDetail.superglue > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Superbonder</span><span class="font-mono text-white">${formatCurrency(r.breakdown.suppliesDetail.superglue)}</span></div>` : ''}
+            ${r.breakdown.suppliesDetail.resin > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Resina</span><span class="font-mono text-white">${formatCurrency(r.breakdown.suppliesDetail.resin)}</span></div>` : ''}
             ${r.breakdown.suppliesDetail.magnetsInventory > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Imanes (inventario)</span><span class="font-mono text-white">${formatCurrency(r.breakdown.suppliesDetail.magnetsInventory)}</span></div>` : ''}
+            ${r.breakdown.suppliesDetail.nfcInventory > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">NFC (inventario)</span><span class="font-mono text-white">${formatCurrency(r.breakdown.suppliesDetail.nfcInventory)}</span></div>` : ''}
             ${r.breakdown.suppliesDetail.otherRate > 0 ? `<div class="flex justify-between pl-3"><span class="text-amber-400">Otro/Varios (+10%)</span><span class="font-mono text-amber-400">${formatCurrency(r.breakdown.suppliesDetail.otherRate)}</span></div>` : ''}
+            <div class="pt-2 mt-1 border-t border-zinc-800 flex justify-between"><span class="text-zinc-400 text-xs uppercase font-bold">📦 Empaque y Embalaje</span><span class="font-mono text-white font-bold">${formatCurrency(r.breakdown.packaging)}</span></div>
+            ${r.breakdown.packagingDetail ? `
+              ${r.breakdown.packagingDetail.base > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">${state.logistics.packagingType === 'bag' ? 'Bolsa' : 'Caja'} (base)</span><span class="font-mono text-white">${formatCurrency(r.breakdown.packagingDetail.base)}</span></div>` : ''}
+              ${r.breakdown.packagingDetail.bubble > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Papel Burbuja</span><span class="font-mono text-white">${formatCurrency(r.breakdown.packagingDetail.bubble)}</span></div>` : ''}
+              ${r.breakdown.packagingDetail.glue > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Colbón</span><span class="font-mono text-white">${formatCurrency(r.breakdown.packagingDetail.glue)}</span></div>` : ''}
+              ${r.breakdown.packagingDetail.vinipel > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Vinipel</span><span class="font-mono text-white">${formatCurrency(r.breakdown.packagingDetail.vinipel)}</span></div>` : ''}
+              ${r.breakdown.packagingDetail.labels > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Etiquetas</span><span class="font-mono text-white">${formatCurrency(r.breakdown.packagingDetail.labels)}</span></div>` : ''}
+              ${r.breakdown.packagingDetail.stickers > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Stickers</span><span class="font-mono text-white">${formatCurrency(r.breakdown.packagingDetail.stickers)}</span></div>` : ''}
+              ${r.breakdown.packagingDetail.otherPackaging > 0 ? `<div class="flex justify-between pl-3"><span class="text-amber-400">Otro/Varios (Embalaje)</span><span class="font-mono text-amber-400">${formatCurrency(r.breakdown.packagingDetail.otherPackaging)}</span></div>` : ''}
+            ` : `
+              ${r.breakdown.packagingExtras > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Materiales de Embalaje</span><span class="font-mono text-white">${formatCurrency(r.breakdown.packagingExtras)}</span></div>` : ''}
+            `}
             <div class="pt-2 mt-1 border-t border-zinc-800"></div>
-            <div class="flex justify-between"><span class="text-zinc-400">📦 Empaque</span><span class="font-mono text-white font-bold">${formatCurrency(r.breakdown.packaging)}</span></div>
-            ${r.breakdown.packagingExtras > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Materiales de Embalaje</span><span class="font-mono text-white">${formatCurrency(r.breakdown.packagingExtras)}</span></div>` : ''}
             ${r.breakdown.shipping > 0 ? `<div class="flex justify-between"><span class="text-zinc-400">🚚 Envío</span><span class="font-mono text-white font-bold">${formatCurrency(r.breakdown.shipping)}</span></div>` : ''}
             <div class="flex justify-between"><span class="text-zinc-400">👤 Mano de Obra</span><span class="font-mono text-white font-bold">${formatCurrency(r.breakdown.labor)}</span></div>
             ${r.feeEstimate > 0 ? `<div class="flex justify-between"><span class="text-zinc-400">💳 Comisión Pasarela</span><span class="font-mono text-white font-bold">${formatCurrency(r.feeEstimate)}</span></div>` : ''}

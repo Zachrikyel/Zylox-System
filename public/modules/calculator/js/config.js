@@ -28,6 +28,9 @@ const FILAMENT_ROOTS = { pla: 4, petg: 13, abs: 20, tpu: 19 };
 // IDs reales en tu tabla materials (Funcional=3 > Imanes=63 > Circular=79, Rectangular=80)
 const MAGNET_ROOTS = { circular: 79, rectangular: 80 };
 
+// IDs reales en tu tabla materials (Funcional=3 > NFC=91 > Circular=92, Rectangular=93)
+const NFC_ROOTS = { circular: 92, rectangular: 93 };
+
 const SHIPPING_OPTIONS = [
   { id: 'pickup', name: 'Recogida', cost: 0, icon: '🏪' },
   { id: 'local', name: 'Local', cost: 15000, icon: '📦' },
@@ -97,13 +100,16 @@ const SYSTEM_CONFIG = {
   PAINT_COST: 7500,    // redondeado (real: ~65% de un tarro de 60ml a 11.000 ≈ 7.150)
   FAN_COST: 500,        // toggle manual — ver logistics.fanToggle / config.fanToggle
   BRUSH_COST: 1500,     // pinceles — placeholder, pendiente ajuste
+  RESIN_COST: { max: 2000, mid: 1000, min: 500 },    // Resina: $$$ 2.000 / $$ 1.000 / $ 500
   EXTRAS_FLAT_COST: 2000, // Imanes/Llaveros: ahora monto fijo (antes 2% del precio de venta)
   OTHER_SUPPLIES_RATE: 0.10, // toggle "Otro/Varios": +10% sobre la suma de insumos activos
   OTHER_PACKAGING_COST: 10000, // Otro/Varios (embalaje) — valor máximo, mismos niveles $$$/$$/$
-  BUBBLE_COST: 1000,    // Papel Burbuja — placeholder, pendiente ajuste
-  GLUE_COST: 500,       // Colbón — placeholder, pendiente ajuste
-  SUPERGLUE_COST: 500,  // Superbonder (reparación de pieza) — placeholder, pendiente ajuste
+  BUBBLE_COST: { max: 800, mid: 300, min: 150 },     // Papel Burbuja: $$$ 800 / $$ 300 / $ 150
+  GLUE_COST: { max: 400, mid: 300, min: 150 },       // Colbón: $$$ 400 / $$ 300 / $ 150
+  SUPERGLUE_COST: { max: 400, mid: 300, min: 150 },  // Superbonder (reparación de pieza): $$$ 400 / $$ 300 / $ 150
   VINIPEL_COST: 500,    // Vinipel — placeholder, pendiente ajuste
+  LABELS_COST: { max: 840, mid: 540, min: 340 },     // Etiquetas: $$$ 840 / $$ 540 / $ 340
+  STICKERS_COST: { max: 900, mid: 600, min: 300 },   // Stickers: $$$ 900 / $$ 600 / $ 300
   SUPPORTS_FRAGILITY_SOME_RATE: 0.05, // Fragilidad "Algunos": +5 puntos al margen de error — placeholder, pendiente ajuste
   SUPPORTS_FRAGILITY_ALL_RATE: 0.15,  // Fragilidad "Todos": +15 puntos al margen de error — placeholder, pendiente ajuste
   SUPPORTS_AMOUNT_FEW_RATE: 0.05,     // Cantidad "Pocos": +5% al costo de material — placeholder, pendiente ajuste
@@ -120,7 +126,7 @@ const AUTHORIZED_USERS = [
 
 // EXPOSICIÓN GLOBAL DE CONSTANTES (CRÍTICO)
 window.SICMA_CONSTANTS = {
-  PRINTERS, NOZZLES, MATERIALS, SHIPPING_OPTIONS, PACKAGING, PACKAGING_BAG, PACKAGING_ROOTS, FILAMENT_ROOTS, MAGNET_ROOTS,
+  PRINTERS, NOZZLES, MATERIALS, SHIPPING_OPTIONS, PACKAGING, PACKAGING_BAG, PACKAGING_ROOTS, FILAMENT_ROOTS, MAGNET_ROOTS, NFC_ROOTS,
   COMPLEXITY_LEVELS, GATEWAYS, VARIANT_CONFIGS, MASTER_VARIANT_CONFIGS,
   PACKAGE_CONFIG, SYSTEM_CONFIG, AUTHORIZED_USERS
 };

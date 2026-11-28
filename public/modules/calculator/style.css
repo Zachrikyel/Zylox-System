@@ -102,6 +102,28 @@ select optgroup {
     box-shadow: 0 0 12px rgba(176, 38, 255, 0.2);
 }
 
+/* Tarjetas de Presets con scroll interno */
+.preset-card {
+    clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.preset-scroll::-webkit-scrollbar {
+    width: 5px;
+}
+
+.preset-scroll::-webkit-scrollbar-track {
+    background: rgba(0, 0, 0, 0.35);
+}
+
+.preset-scroll::-webkit-scrollbar-thumb {
+    background: rgba(176, 38, 255, 0.45);
+}
+
+.preset-scroll::-webkit-scrollbar-thumb:hover {
+    background: var(--cyber-primary);
+}
+
 /* 3. Botones */
 button {
     border-radius: 0 !important;
