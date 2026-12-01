@@ -242,7 +242,6 @@ function calculateQuote(params) {
   }
 
   finalPrice = Math.ceil(finalPrice / 100) * 100;
-  const netProfit = sellPrice - baseCost;
   const totalProductionTime = totalPrintHours + totalCoolHours + totalLaborHours;
 
   // Cargo Personalizado: se cobra aparte, no entra a la pasarela ni al margen
@@ -260,6 +259,7 @@ function calculateQuote(params) {
   const etiquetaMateriaPrima = materiaPrima;
   const etiquetaReposicionOtros = reposicionOtros + shippingCost; // empaque + envío (pass-through)
   const etiquetaGananciaReal = totalToCharge - etiquetaMateriaPrima - etiquetaReposicionOtros - costOperativo - feeEstimate;
+  const netProfit = etiquetaGananciaReal;
 
   return {
     finalPrice,

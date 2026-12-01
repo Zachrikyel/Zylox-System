@@ -2430,7 +2430,7 @@ window.viewHistoryItem = (id, type) => {
             </div>
             <div class="bg-zinc-800/50 border border-zinc-700 p-3">
               <p class="text-[10px] text-zinc-500 uppercase">Ganancia Neta</p>
-              <p class="text-sm font-bold text-green-400">$${formatCurrency(r.netProfit || 0)}</p>
+              <p class="text-sm font-bold text-green-400">$${formatCurrency(r.etiquetas ? r.etiquetas.gananciaReal : (r.netProfit || 0))}</p>
             </div>
           </div>
           
