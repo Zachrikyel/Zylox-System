@@ -2698,8 +2698,12 @@ window.saveQuoteToDatabase = async () => {
 
     await window.Storage.saveQuote(quoteData);
     closeSaveModal();
-    showNotification(state.editingId ? 'Cotización actualizada' : 'Cotización guardada', 'success');
-    window.resetCalculator();
+    delete window.historyState;
+    delete window.calculatorState;
+    showNotification(state.editingId ? 'Cotización actualizada' : 'Cotización guardada', 'success', 900);
+    setTimeout(() => {
+      window.location.reload();
+    }, 950);
   } catch (error) {
     if (errorEl) {
       errorEl.textContent = 'Error: ' + error.message;
