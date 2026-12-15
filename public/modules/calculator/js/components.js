@@ -829,8 +829,15 @@ function Calculator() {
   };
 
   window.nextStep = () => {
-    if (state.step === 1 && (!state.config.kwhPrice || !state.config.materialCostPerKg)) return showNotification('Faltan datos de configuración', 'warning');
-    if (state.step === 2 && (!state.print.printHours || !state.print.materialCost)) return showNotification('Faltan datos de impresión', 'warning');
+    if (state.step === 1 && !state.config.kwhPrice) return showNotification('Faltan datos de configuración', 'warning');
+    if (state.step === 2) {
+      const rootId = FILAMENT_ROOTS[state.config.material];
+      const cached = state._materialOptions && state._materialOptions[rootId];
+      if (cached && !cached.error && (state.print.colorSlots || []).some(s => s.materialId && s.grams > 0)) {
+        recomputeMaterialCost();
+      }
+      if (!state.print.printHours || !state.print.materialCost) return showNotification('Faltan datos de impresión', 'warning');
+    }
     // Si hay preset activo en paso 3, saltar directamente a resultados
     if (state.step === 3 && state._activePreset) {
       state.results = window.Calculations.calculateQuote({ config: state.config, print: state.print, labor: state.labor, logistics: state.logistics, pricing: state.pricing });
@@ -880,10 +887,7 @@ function Calculator() {
         </div>
         <div class="bg-zinc-900 rounded-2xl p-5 border border-zinc-800">
           <label class="block text-sm text-zinc-400 mb-2">Material</label>
-          <select onchange="updateConfig('material', this.value); updateConfig('materialCostPerKg', this.value === 'pla' ? 75000 : 85000);" class="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-4 py-3 text-white font-semibold focus:outline-none focus:border-cyan-500 mb-4">${MATERIALS.map(m => `<option value="${m.id}" ${state.config.material === m.id ? 'selected' : ''}>${m.name}</option>`).join('')}</select>
-          <label class="block text-sm text-zinc-400 mb-2">Costo Filamento (COP/Kg)</label>
-          <input type="text" inputmode="decimal" value="${state.config.materialCostPerKg}" oninput="debouncedUpdate('materialCostPerKg', 'config', parseFloat(this.value) || 0)" onblur="handleInputBlur('materialCostPerKg', 'config', parseFloat(this.value) || 0)" class="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-4 py-3 text-lg font-bold text-white focus:outline-none focus:border-cyan-500 mb-2" />
-          <p class="text-xs text-zinc-500 mb-4">Precio por kilogramo</p>
+          <select onchange="updateConfig('material', this.value)" class="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-4 py-3 text-white font-semibold focus:outline-none focus:border-cyan-500 mb-4">${MATERIALS.map(m => `<option value="${m.id}" ${state.config.material === m.id ? 'selected' : ''}>${m.name}</option>`).join('')}</select>
           <div class="flex items-center justify-between p-3 bg-zinc-800 rounded-lg"><div class="flex items-center gap-2">${Icons.Sparkles(18)}<span class="text-sm">Modo AMS</span></div><button onclick="updateConfig('amsMode', ${!state.config.amsMode})" class="w-12 h-6 rounded-full transition relative ${state.config.amsMode ? 'bg-cyan-500' : 'bg-zinc-700'}"><div class="absolute top-1 left-1 w-4 h-4 bg-white rounded-full transition ${state.config.amsMode ? 'translate-x-6' : ''}"></div></button></div>
           ${state.config.amsMode ? `<div class="flex items-start gap-2 mt-3 p-2 bg-orange-500/10 border border-orange-500/30 rounded-lg">${Icons.AlertCircle(14)}<span class="text-xs text-orange-400">Riesgo +${((selectedMaterial.amsRisk - 1) * 100).toFixed(0)}% por purga</span></div>` : ''}
         </div>
@@ -901,7 +905,11 @@ function Calculator() {
     const selectedMaterial = MATERIALS.find(m => m.id === state.config.material);
     const filamentRootId = FILAMENT_ROOTS[state.config.material];
     const cachedFilament = state._materialOptions && state._materialOptions[filamentRootId];
-    if (!cachedFilament) loadMaterialOptions(filamentRootId);
+    if (!cachedFilament) {
+      loadMaterialOptions(filamentRootId);
+    } else if (!cachedFilament.error && state.print.colorSlots.some(s => s.materialId && s.grams > 0)) {
+      recomputeMaterialCost();
+    }
     content = `
       <div class="space-y-5 animate-fade-in">
         <h2 class="text-xl font-black text-cyan-400 uppercase italic">Datos de Impresión</h2>
