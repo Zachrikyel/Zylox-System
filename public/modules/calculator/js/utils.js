@@ -206,8 +206,8 @@ function calculateQuote(params) {
   const materiaPrimaMasEmpaque = materiaPrima + reposicionOtros;
   const fondoGwrld = materiaPrimaMasEmpaque * SYSTEM_CONFIG.GWRLD_FUND_RATE;
 
-  // Costo base (incluye prima de riesgo y el +0.5x del Fondo GWRLD para que los cubra el precio de venta)
-  const baseCostPrelim = materiaPrima + fondoGwrld + hardCosts + softCosts + failureRiskPremium + logisticsCosts;
+  // Costo base (incluye prima de riesgo para que la cubra el precio de venta y no se reste de la ganancia)
+  const baseCostPrelim = materiaPrima + hardCosts + softCosts + failureRiskPremium + logisticsCosts;
   const safeMargin = Math.min(95, Math.max(0, Number(pricing.profitMargin) || 0));
   const marginDecimal = safeMargin / 100;
 
@@ -217,8 +217,8 @@ function calculateQuote(params) {
 
   const baseCost = baseCostPrelim;
 
-  // Precio de venta
-  const sellPrice = baseCost / (1 - marginDecimal);
+  // Precio de venta (el Fondo GWRLD se suma después del margen para no aplicarle ganancia encima, pero sí entra en pasarela)
+  const sellPrice = (baseCost / (1 - marginDecimal)) + fondoGwrld;
 
   // Ajuste por pasarela
   let finalPrice = 0;
@@ -363,14 +363,14 @@ function recalculateVariant(originalResults, newShipping, newPackaging, profitMa
     extrasCost = SYSTEM_CONFIG.EXTRAS_FLAT_COST;
   }
   const fondoGwrld = (materiaPrima + extrasCost + newPackagingTotal) * SYSTEM_CONFIG.GWRLD_FUND_RATE;
-  const newBaseCost = productionCosts + newLogisticsCosts + extrasCost + fondoGwrld;
-  const newSellPrice = newBaseCost / (1 - marginDecimal);
+  const newBaseCost = productionCosts + newLogisticsCosts + extrasCost;
+  const newSellPrice = (newBaseCost / (1 - marginDecimal)) + fondoGwrld;
 
   const wompiRate = SYSTEM_CONFIG.WOMPI_RATE * (1 + SYSTEM_CONFIG.WOMPI_IVA);
   const finalPrice = Math.ceil((newSellPrice / (1 - wompiRate)) / 100) * 100;
   const feeEstimate = finalPrice - newSellPrice;
   const totalToCharge = finalPrice + (customCharge || 0);
-  const netProfit = totalToCharge - newBaseCost - feeEstimate;
+  const netProfit = totalToCharge - newBaseCost - fondoGwrld - feeEstimate;
 
   return {
     finalPrice,
@@ -428,12 +428,18 @@ function calculatePackageN1(selectedQuotes, packageLogistics) {
   const sortedQuotes = [...selectedQuotes].sort((a, b) => getSalePrice(b) - getSalePrice(a));
 
   // === CÁLCULO DEL INGRESO BASE (Lógica N-1) ===
+  // Descuenta únicamente el envío que realmente traía cargada cada cotización adicional (ej. Recogida = 0)
+  const getQuoteShippingDeduction = (quote) => {
+    const quoteShip = Number(quote.results?.breakdown?.shipping) || 0;
+    return Math.min(quoteShip, baseShippingDeduction);
+  };
+
   // Producto Master (el MÁS CARO): precio de venta completo (incluye 1 envío y comisión)
   let baseIncome = getSalePrice(sortedQuotes[0]);
 
-  // Productos adicionales: precio de venta - envío base
+  // Productos adicionales: precio de venta - envío real de esa cotización (tope baseShippingDeduction)
   for (let i = 1; i < sortedQuotes.length; i++) {
-    baseIncome += getSalePrice(sortedQuotes[i]) - baseShippingDeduction;
+    baseIncome += getSalePrice(sortedQuotes[i]) - getQuoteShippingDeduction(sortedQuotes[i]);
   }
 
   // === COSTOS DE PRODUCCIÓN (Materia Prima + Energía + Desgaste + Mano de Obra + Prima de Riesgo) ===
@@ -496,7 +502,7 @@ function calculatePackageN1(selectedQuotes, packageLogistics) {
       margin: parseFloat(margin.toFixed(1)),
       marginColor,
       wompiCommission,
-      isRecommended: margin >= 25 && margin <= 35
+      isRecommended: margin >= PACKAGE_CONFIG.MARGIN_THRESHOLDS.GREEN && margin <= 35
     };
   });
 
@@ -524,7 +530,7 @@ function calculatePackageN1(selectedQuotes, packageLogistics) {
         variantName: q._variantOverride?.colorName || null,
         originalPrice: salePrice,
         calculatedPrice: q.results.finalPrice,
-        contributedPrice: i === 0 ? salePrice : salePrice - baseShippingDeduction,
+        contributedPrice: i === 0 ? salePrice : salePrice - getQuoteShippingDeduction(q),
         isMaster: i === 0,
         hasLinkedProduct
       };

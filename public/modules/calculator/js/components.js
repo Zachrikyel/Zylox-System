@@ -117,7 +117,10 @@ window.debouncedUpdate = (key, section, value, delay = 800) => {
     else if (section === 'print') window.calculatorState.print[key] = value;
     else if (section === 'labor') window.calculatorState.labor[key] = value;
     else if (section === 'logistics') window.calculatorState.logistics[key] = value;
-    else if (section === 'pricing') window.calculatorState.pricing[key] = value;
+    else if (section === 'pricing') {
+      window.calculatorState.pricing[key] = value;
+      if (key === 'profitMargin') window.calculatorState.pricing._manualMarginOverride = true;
+    }
   }
   const timerKey = `${section}_${key}`;
   if (debounceTimers[timerKey]) clearTimeout(debounceTimers[timerKey]);
@@ -132,7 +135,10 @@ window.handleInputBlur = (key, section, value) => {
     else if (section === 'print') window.calculatorState.print[key] = value;
     else if (section === 'labor') window.calculatorState.labor[key] = value;
     else if (section === 'logistics') window.calculatorState.logistics[key] = value;
-    else if (section === 'pricing') window.calculatorState.pricing[key] = value;
+    else if (section === 'pricing') {
+      window.calculatorState.pricing[key] = value;
+      if (key === 'profitMargin') window.calculatorState.pricing._manualMarginOverride = true;
+    }
   }
   renderCalculatorWithScroll();
 };
@@ -397,7 +403,10 @@ function Calculator() {
     }
     if (key === 'complexity') {
       const nextMargin = COMPLEXITY_LEVELS[value]?.margin;
-      if (nextMargin !== undefined) state.pricing.profitMargin = nextMargin;
+      if (nextMargin !== undefined) {
+        state.pricing.profitMargin = nextMargin;
+        state.pricing._manualMarginOverride = false;
+      }
     }
     renderCalculatorWithScroll();
   };
@@ -843,6 +852,10 @@ function Calculator() {
     if (state.step === 3) {
       syncFunctionalCosts('magnets');
       syncFunctionalCosts('nfc');
+      if (!state.pricing._manualMarginOverride) {
+        const expectedMargin = COMPLEXITY_LEVELS[state.labor.complexity]?.margin ?? SYSTEM_CONFIG.DEFAULT_MARGIN;
+        state.pricing.profitMargin = expectedMargin;
+      }
     }
     if (state.step === 4) {
       const pkgRoot = PACKAGING_ROOTS[state.logistics.packagingType];
@@ -1129,7 +1142,10 @@ function Calculator() {
       state.labor.superglueToggle = preset.superglueToggle;
       // Margen según complejidad
       const presetMargin = COMPLEXITY_LEVELS[preset.complexity]?.margin;
-      if (presetMargin !== undefined) state.pricing.profitMargin = presetMargin;
+      if (presetMargin !== undefined) {
+        state.pricing.profitMargin = presetMargin;
+        state.pricing._manualMarginOverride = false;
+      }
       // Logística (step 4)
       state.logistics.shipping = preset.shipping;
       state.logistics.packagingType = preset.packagingType;
@@ -1418,6 +1434,12 @@ function Calculator() {
   }
 
   else if (state.step === 5) {
+    const activeComp = COMPLEXITY_LEVELS[state.labor.complexity] || COMPLEXITY_LEVELS.simple;
+    const expectedCompMargin = activeComp.margin ?? SYSTEM_CONFIG.DEFAULT_MARGIN;
+    if (!state.pricing._manualMarginOverride && Number(state.pricing.profitMargin) !== expectedCompMargin) {
+      state.pricing.profitMargin = expectedCompMargin;
+    }
+    const isCustomMargin = Number(state.pricing.profitMargin) !== expectedCompMargin;
     content = `
       <div class="space-y-5 animate-fade-in">
         <h2 class="text-xl font-black text-cyan-400 uppercase italic">Finanzas</h2>
@@ -1426,8 +1448,12 @@ function Calculator() {
           <select onchange="updatePricing('gateway', this.value)" class="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-4 py-3 text-white font-semibold">${GATEWAYS.map(g => `<option value="${g.id}" ${state.pricing.gateway === g.id ? 'selected' : ''}>${g.name}${g.rate > 0 ? ` (${g.rate}%)` : ' (0%)'}</option>`).join('')}</select>
         </div>
         <div class="bg-zinc-900 rounded-2xl p-5 border border-zinc-800">
-          <label class="block text-sm text-zinc-400 mb-3 flex items-center gap-2">${Icons.TrendingUp()} Margen de Ganancia (máx. 95%)</label>
-          <div class="flex items-center gap-3 mb-4"><input type="text" inputmode="decimal" value="${state.pricing.profitMargin}" oninput="debouncedUpdate('profitMargin', 'pricing', Math.min(95, Math.max(0, parseFloat(this.value) || 0)))" onblur="handleInputBlur('profitMargin', 'pricing', Math.min(95, Math.max(0, parseFloat(this.value) || 0)))" class="w-24 bg-zinc-800 border border-zinc-700 rounded-lg px-4 py-3 text-center text-2xl font-bold text-cyan-400 focus:outline-none focus:border-cyan-500" /><span class="text-2xl text-white">%</span><div class="text-xs text-zinc-500 flex-1">≈ Multiplicar por <span class="text-white font-bold">${(1 / (1 - Math.min(95, Math.max(0, Number(state.pricing.profitMargin) || 0)) / 100)).toFixed(1)}x</span></div></div>
+          <div class="flex items-center justify-between mb-3 gap-2">
+            <label class="text-sm text-zinc-400 flex items-center gap-2">${Icons.TrendingUp()} Margen de Ganancia (máx. 95%)</label>
+            <span class="text-[10px] font-mono px-2 py-0.5 rounded border ${isCustomMargin ? 'border-amber-500/40 bg-amber-500/10 text-amber-400' : 'border-cyan-500/40 bg-cyan-500/10 text-cyan-400'}">${activeComp.name}: ${expectedCompMargin}%</span>
+          </div>
+          <div class="flex items-center gap-3 mb-2"><input type="text" inputmode="decimal" value="${state.pricing.profitMargin}" oninput="debouncedUpdate('profitMargin', 'pricing', Math.min(95, Math.max(0, parseFloat(this.value) || 0)))" onblur="handleInputBlur('profitMargin', 'pricing', Math.min(95, Math.max(0, parseFloat(this.value) || 0)))" class="w-24 bg-zinc-800 border border-zinc-700 rounded-lg px-4 py-3 text-center text-2xl font-bold text-cyan-400 focus:outline-none focus:border-cyan-500" /><span class="text-2xl text-white">%</span><div class="text-xs text-zinc-500 flex-1">≈ Multiplicar por <span class="text-white font-bold">${(1 / (1 - Math.min(95, Math.max(0, Number(state.pricing.profitMargin) || 0)) / 100)).toFixed(1)}x</span></div></div>
+          ${isCustomMargin ? `<button onclick="window.calculatorState.pricing._manualMarginOverride = false; updatePricing('profitMargin', ${expectedCompMargin});" class="text-[11px] font-mono text-cyan-400 hover:underline mt-1">↺ Sincronizar con complejidad (${expectedCompMargin}%)</button>` : `<p class="text-[11px] font-mono text-zinc-500">✓ Sincronizado automáticamente con la complejidad elegida</p>`}
         </div>
         <div class="bg-zinc-900 rounded-2xl p-5 border border-zinc-800">
           <label class="block text-sm text-zinc-400 mb-2 flex items-center gap-2">${Icons.Sparkles()} Cargo Personalizado</label>
@@ -2467,9 +2493,10 @@ window.editQuoteFromHistory = (id) => {
       logistics: { ...(quote.logistics || {}), shipping: (quote.logistics?.shipping === 'nacional' ? 'local' : (quote.logistics?.shipping || 'pickup')), isFreeShipping: quote.is_free_shipping || (quote.logistics || {}).isFreeShipping || false },
       pricing: {
         gateway: 'wompi',
-        profitMargin: window.SICMA_CONSTANTS.COMPLEXITY_LEVELS[quote.labor?.complexity]?.margin ?? window.SICMA_CONSTANTS.SYSTEM_CONFIG.DEFAULT_MARGIN,
         additionalCharge: 0,
-        ...(quote.pricing || {})
+        ...(quote.pricing || {}),
+        profitMargin: window.SICMA_CONSTANTS.COMPLEXITY_LEVELS[quote.labor?.complexity || 'simple']?.margin ?? window.SICMA_CONSTANTS.SYSTEM_CONFIG.DEFAULT_MARGIN,
+        _manualMarginOverride: false
       },
       results: quote.results || {},
       // Quote metadata
