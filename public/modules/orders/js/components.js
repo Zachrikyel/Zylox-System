@@ -476,13 +476,20 @@ function renderOrderEditorModal(order) {
                             <!-- Materiales -->
                             <div class="bg-black/50 p-2 border border-zinc-800/50">
                                 <div class="text-[9px] text-zinc-500 uppercase tracking-widest mb-2 font-bold">Materiales de Impresión</div>
-                                ${loading ? `<div class="text-[10px] text-zinc-600">⏳ Cargando materiales...</div>` : rows.length === 0 ? `<div class="text-[10px] text-zinc-600">Sin materiales (probablemente combo o sin receta).</div>` : rows.map(r => `
+                                ${loading ? `<div class="text-[10px] text-zinc-600">⏳ Cargando materiales...</div>` : rows.length === 0 ? `<div class="text-[10px] text-zinc-600">Sin materiales (probablemente combo o sin receta).</div>` : rows.map(r => {
+                                    const isFilament = opts.some(m => m.id === r.material_id);
+                                    return isFilament ? `
                                 <div class="flex items-center gap-2 mb-1">
                                     <select id="qm-swap-${r.id}" class="flex-1 bg-black border border-zinc-700 p-1 text-[10px] text-white">
                                         ${opts.map(m => `<option value="${m.id}" ${m.id === r.material_id ? 'selected' : ''}>${m.display_name}${m.current_quantity <= 0 ? ' ⚠️' : ''}</option>`).join('')}
                                     </select>
-                                    <span class="text-[9px] text-yellow-400 font-mono w-10 text-right" id="qm-qty-${r.id}" data-base="${r.quantity / item.quantity}">${r.quantity}g</span>
-                                </div>`).join('')}
+                                    <span class="text-[9px] text-yellow-400 font-mono w-10 text-right" id="qm-qty-${r.id}" data-base="${r.quantity / item.quantity}" data-unit="g">${r.quantity}g</span>
+                                </div>` : `
+                                <div class="flex items-center justify-between gap-2 mb-1 px-1 py-1 bg-zinc-900/60 border border-zinc-800 text-[10px]">
+                                    <span class="text-zinc-400 font-mono">Insumo funcional #${r.material_id}</span>
+                                    <span class="text-[9px] text-cyan-400 font-mono" id="qm-qty-${r.id}" data-base="${r.quantity / item.quantity}" data-unit="u">${r.quantity}u</span>
+                                </div>`;
+                                }).join('')}
                             </div>
                         </div>`;
                     }).join('')}
@@ -517,7 +524,8 @@ function renderOrderEditorModal(order) {
                     const el = document.getElementById(`qm-qty-${r.id}`);
                     if (el) {
                         const baseQty = parseFloat(el.getAttribute('data-base')) || 0;
-                        el.innerText = (baseQty * newQty).toFixed(1) + 'g';
+                        const unit = el.getAttribute('data-unit') || 'g';
+                        el.innerText = unit === 'u' ? `${Math.round(baseQty * newQty)}u` : `${(baseQty * newQty).toFixed(1)}g`;
                     }
                 });
             });

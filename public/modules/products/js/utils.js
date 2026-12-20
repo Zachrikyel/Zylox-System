@@ -111,7 +111,7 @@ window.fetchOrphanQuotes = async () => {
     if (!supabase) return [];
     const { data } = await supabase
         .from('sicma_quotes')
-        .select('id, quote_name, results, config, print_data, logistics, is_free_shipping, created_at')
+        .select('id, quote_name, results, config, print_data, labor, logistics, is_free_shipping, created_at')
         .is('product_id', null)
         .not('quote_name', 'is', null)
         .not('results', 'is', null)
@@ -188,18 +188,26 @@ window.createProduct = async (formData, linkedQuoteId = null) => {
         throw error;
     }
 
-    // Receta de colores (product_bom): uno por cada color capturado en la cotización importada.
-    // El primero (índice 0) queda como obligatorio, el resto opcional — mismo orden en que se
-    // capturaron en el Paso 2 de la calculadora.
+    // Receta completa (product_bom): colores de filamento (gramos) + insumos funcionales (Imanes y NFC en unidades).
     const colorSlots = formData.importedColorSlots || [];
-    if (colorSlots.length > 0 && data.id) {
-        const bomRows = colorSlots.map((slot, i) => ({
+    const functionalItems = formData.importedFunctionalItems || [];
+    const bomRows = [
+        ...colorSlots.map((slot, i) => ({
             product_id: data.id,
             material_id: slot.materialId,
-            quantity_required: slot.grams,
+            quantity_required: Number(slot.grams),
             is_required: i === 0,
             display_order: i + 1,
-        }));
+        })),
+        ...functionalItems.map((fn, j) => ({
+            product_id: data.id,
+            material_id: fn.materialId,
+            quantity_required: Number(fn.qty),
+            is_required: true,
+            display_order: colorSlots.length + j + 1,
+        }))
+    ];
+    if (bomRows.length > 0 && data.id) {
         const { error: bomError } = await supabase.from('product_bom').insert(bomRows);
         if (bomError) console.error('❌ Error creando receta de materiales (product_bom):', bomError);
     }

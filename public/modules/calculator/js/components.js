@@ -95,8 +95,22 @@ window.showConfirmModal = (message, onConfirm, onCancel = null) => {
   };
 };
 
+// --- ESCAPE HTML SEGURO PARA ATRIBUTOS E INPUTS ---
+const escHtml = (str) => String(str ?? '')
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#39;');
+
 // --- UTILIDAD DE DEBOUNCE (MANTENIDA DEL ORIGINAL) ---
 let debounceTimers = {};
+const flushDebounceTimers = () => {
+  Object.keys(debounceTimers).forEach(k => {
+    clearTimeout(debounceTimers[k]);
+    delete debounceTimers[k];
+  });
+};
 window.debouncedUpdate = (key, section, value, delay = 800) => {
   if (window.calculatorState) {
     if (section === 'config') window.calculatorState.config[key] = value;
@@ -289,35 +303,35 @@ window.loadDashboardStats = async () => {
 function Calculator() {
   const Icons = getIcons();
   const { formatCurrency, parseDecimalHours, parseTimeInput } = window.Formatters;
-  const { PRINTERS, NOZZLES, MATERIALS, SHIPPING_OPTIONS, PACKAGING, PACKAGING_BAG, PACKAGING_ROOTS, FILAMENT_ROOTS, MAGNET_ROOTS, NFC_ROOTS, COMPLEXITY_LEVELS, GATEWAYS, SYSTEM_CONFIG } = window.SICMA_CONSTANTS;
+  const { PRINTERS, NOZZLES, MATERIALS, SHIPPING_OPTIONS, PACKAGING, PACKAGING_ROOTS, FILAMENT_ROOTS, MAGNET_ROOTS, NFC_ROOTS, COMPLEXITY_LEVELS, GATEWAYS, SYSTEM_CONFIG } = window.SICMA_CONSTANTS;
+  const { getTierValues, getTieredCost } = window.Calculations;
 
   // ESTADO INICIAL ORIGINAL
   if (!window.calculatorState) {
     window.calculatorState = {
       step: 1,
-      config: { kwhPrice: 920, printer: 'p1s', nozzle: 0.4, material: 'pla', materialCostPerKg: 75000, amsMode: false, fanToggle: false },
+      config: { kwhPrice: SYSTEM_CONFIG.DEFAULT_KWH_PRICE, printer: 'p1s', nozzle: 0.4, material: 'pla', amsMode: false, fanToggle: false },
       print: { printHours: 0, materialCost: 0, coolMinutes: 18, isPiece: 'single', plateCount: 1, supportsNeeded: false, supportsFragility: 'none', supportsAmount: 'none', colorSlots: [{ materialId: null, grams: 0 }] },
       labor: { complexity: 'simple', primerToggle: false, lacquerToggle: false, sandingToggle: false, paintToggle: false, brushToggle: false, resinToggle: false, otherSuppliesToggle: false, superglueToggle: false, magnets: [{ materialId: null, unitCost: 0, qty: 0 }], nfc: [{ materialId: null, unitCost: 0, qty: 0 }] },
       logistics: { shipping: 'pickup', packagingType: 'box', packagingSize: 'small', packagingCustom: 0, packagingMaterialId: null, packagingCost: 0, packagingIsCustom: false, shippingCustom: 0, additionalsToggle: false, isFreeShipping: false, otherPackagingToggle: false, bubbleToggle: false, glueToggle: false, vinipelToggle: false, labelsToggle: false, stickersToggle: false },
-      pricing: { gateway: 'wompi', profitMargin: 25, additionalCharge: 0 },
+      pricing: { gateway: 'wompi', profitMargin: SYSTEM_CONFIG.DEFAULT_MARGIN, additionalCharge: 0 },
       results: null
     };
   }
   const state = window.calculatorState;
 
-  const renderTieredToggle = (label, prop, category, costConfig, isLabor = false) => {
+  const renderTieredToggle = (label, prop, category, costConfig, allowMultipliers = false) => {
     const val = state[category][prop];
     const isActive = val !== false && val !== 'none';
     const activeVal = val === true ? 'max' : val;
     const catUpper = category.charAt(0).toUpperCase() + category.slice(1);
-    const tiers = (typeof costConfig === 'object' && costConfig !== null)
-      ? costConfig
-      : { max: costConfig, mid: costConfig / 2, min: costConfig / 4 };
+    const tiers = getTierValues(costConfig);
     
     return `<div class="p-3 bg-zinc-800 rounded-lg flex flex-col gap-2">
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-1.5">
           <span class="text-xs font-semibold">${label}</span>
+          ${allowMultipliers && ['x2', 'x3', 'x4'].includes(activeVal) ? `<span class="text-[10px] font-mono font-bold px-1.5 py-0.5 bg-amber-500/20 border border-amber-500/40 text-amber-400">${activeVal}</span>` : ''}
         </div>
         <button onclick="update${catUpper}('${prop}', '${isActive ? 'none' : 'max'}')" class="w-11 h-6 rounded-full transition relative shrink-0 ${isActive ? 'bg-purple-500' : 'bg-zinc-700'}">
           <div class="absolute top-1 left-1 w-4 h-4 bg-white rounded-full transition ${isActive ? 'translate-x-5' : ''}"></div>
@@ -329,14 +343,46 @@ function Calculator() {
         <button onclick="update${catUpper}('${prop}', 'mid')" class="py-1 rounded border text-[10px] font-semibold transition ${activeVal === 'mid' ? 'border-green-500 bg-green-500/20 text-green-400' : 'border-zinc-700 text-zinc-500'}">$$<br>$${formatCurrency(tiers.mid)}</button>
         <button onclick="update${catUpper}('${prop}', 'min')" class="py-1 rounded border text-[10px] font-semibold transition ${activeVal === 'min' ? 'border-cyan-500 bg-cyan-500/20 text-cyan-400' : 'border-zinc-700 text-zinc-500'}">$<br>$${formatCurrency(tiers.min)}</button>
       </div>
+      ${allowMultipliers ? `
+      <div class="grid grid-cols-3 gap-1 animate-fade-in">
+        <button onclick="update${catUpper}('${prop}', '${activeVal === 'x2' ? 'max' : 'x2'}')" class="py-1 rounded border text-[10px] font-semibold transition ${activeVal === 'x2' ? 'border-amber-500 bg-amber-500/20 text-amber-400' : 'border-zinc-700 text-zinc-500'}">x2<br>$${formatCurrency(tiers.max * 2)}</button>
+        <button onclick="update${catUpper}('${prop}', '${activeVal === 'x3' ? 'max' : 'x3'}')" class="py-1 rounded border text-[10px] font-semibold transition ${activeVal === 'x3' ? 'border-amber-500 bg-amber-500/20 text-amber-400' : 'border-zinc-700 text-zinc-500'}">x3<br>$${formatCurrency(tiers.max * 3)}</button>
+        <button onclick="update${catUpper}('${prop}', '${activeVal === 'x4' ? 'max' : 'x4'}')" class="py-1 rounded border text-[10px] font-semibold transition ${activeVal === 'x4' ? 'border-amber-500 bg-amber-500/20 text-amber-400' : 'border-zinc-700 text-zinc-500'}">x4<br>$${formatCurrency(tiers.max * 4)}</button>
+      </div>
+      ` : ''}
       ` : ''}
     </div>`;
   };
 
+  const clearPresetFlags = () => {
+    state._activePreset = null;
+    state.labor.presetKey = null;
+    state.labor.presetName = null;
+    state.labor.presetIcon = null;
+  };
+
   // HELPERS ORIGINALES
-  window.updateConfig = (key, value) => { state.config[key] = value; if (key === 'material') { const m = MATERIALS.find(x => x.id === value); state.print.coolMinutes = m.coolMinutes; } renderCalculatorWithScroll(); };
+  window.updateConfig = (key, value) => {
+    const prev = state.config[key];
+    state.config[key] = value;
+    if (key === 'material' && prev !== value) {
+      const m = MATERIALS.find(x => x.id === value);
+      if (m) state.print.coolMinutes = m.coolMinutes;
+      state.print.colorSlots = [{ materialId: null, grams: 0 }];
+      state.print.materialCost = 0;
+    }
+    renderCalculatorWithScroll();
+  };
   window.updatePrint = (key, value) => { state.print[key] = value; renderCalculatorWithScroll(); };
-  window.updateLabor = (key, value) => { state.labor[key] = value; if (key === 'complexity') { const margins = { simple: 25, easy: 30, medium: 35, hard: 40 }; if (margins[value]) state.pricing.profitMargin = margins[value]; } renderCalculatorWithScroll(); };
+  window.updateLabor = (key, value) => {
+    clearPresetFlags();
+    state.labor[key] = value;
+    if (key === 'complexity') {
+      const margins = { simple: 25, easy: 30, medium: 35, hard: 40 };
+      if (margins[value]) state.pricing.profitMargin = margins[value];
+    }
+    renderCalculatorWithScroll();
+  };
   window.updateLogistics = (key, value) => { state.logistics[key] = value; renderCalculatorWithScroll(); };
 
   // Recalcula print.materialCost sumando gramos*costo/kg de cada slot con color+gramos válidos.
@@ -376,14 +422,36 @@ function Calculator() {
     renderCalculatorWithScroll();
   };
 
-  // --- Imanes del inventario (paso 3, Insumos) ---
-  // Mismo patrón que los colores de filamento: lee las hojas de Funcional > Imanes (Circular=79 y Rectangular=80)
-  // vía get_leaf_materials y las junta en un solo select agrupado.
-  const MAGNET_GROUPS = [{ key: 'circular', label: 'Circulares' }, { key: 'rectangular', label: 'Rectangulares' }];
-  const getMagnetOptions = () => {
+  // --- Insumos Funcionales del inventario (Imanes y NFC unificados) ---
+  const SHAPE_GROUPS = [{ key: 'circular', label: 'Circulares' }, { key: 'rectangular', label: 'Rectangulares' }];
+  const FUNCTIONAL_TYPES = {
+    magnets: {
+      roots: MAGNET_ROOTS,
+      title: 'Imanes',
+      singular: 'Imán',
+      placeholder: 'Selecciona imán...',
+      searchPlaceholder: 'Buscar medida (ej. 6x2, 8x3)...',
+      countLabel: 'MEDIDAS',
+      emptyLabel: 'imanes',
+      cleanName: (name) => String(name || '').replace(/^IMANES?\s+/i, '').trim()
+    },
+    nfc: {
+      roots: NFC_ROOTS,
+      title: 'NFC',
+      singular: 'NFC',
+      placeholder: 'Selecciona NFC...',
+      searchPlaceholder: 'Buscar NFC...',
+      countLabel: 'OPCIONES',
+      emptyLabel: 'NFC',
+      cleanName: (name) => String(name || '').replace(/^NFC\s+/i, '').trim()
+    }
+  };
+
+  const getFunctionalOptions = (typeKey) => {
+    const cfg = FUNCTIONAL_TYPES[typeKey];
     let loading = false, error = false;
-    const groups = MAGNET_GROUPS.map(g => {
-      const rootId = MAGNET_ROOTS[g.key];
+    const groups = SHAPE_GROUPS.map(g => {
+      const rootId = cfg.roots[g.key];
       if (!rootId) { error = true; return { ...g, items: [] }; }
       const cached = state._materialOptions && state._materialOptions[rootId];
       if (!cached) { loading = true; loadMaterialOptions(rootId); return { ...g, items: [] }; }
@@ -392,36 +460,56 @@ function Calculator() {
     });
     return { loading, error, groups };
   };
-  window.addMagnetLine = () => {
-    state.labor.magnets = state.labor.magnets || [];
-    state.labor.magnets.push({ materialId: null, unitCost: 0, qty: 0 });
+
+  // Sincroniza precios unitarios vigentes del inventario (al editar cotizaciones antiguas)
+  const syncFunctionalCosts = (typeKey) => {
+    const lines = state.labor[typeKey];
+    if (!Array.isArray(lines)) return;
+    const fo = getFunctionalOptions(typeKey);
+    if (fo.loading) return;
+    const allItems = fo.groups.flatMap(g => g.items);
+    lines.forEach(line => {
+      if (!line.materialId) return;
+      const found = allItems.find(it => String(it.id) === String(line.materialId));
+      if (found) line.unitCost = Number(found.cost_per_unit) || 0;
+    });
+  };
+
+  window.addFunctionalLine = (typeKey) => {
+    clearPresetFlags();
+    state.labor[typeKey] = state.labor[typeKey] || [];
+    state.labor[typeKey].push({ materialId: null, unitCost: 0, qty: 0 });
     renderCalculatorWithScroll();
   };
-  window.removeMagnetLine = (i) => {
-    if (!state.labor.magnets || state.labor.magnets.length <= 1) {
-      state.labor.magnets = [{ materialId: null, unitCost: 0, qty: 0 }];
+
+  window.removeFunctionalLine = (typeKey, i) => {
+    clearPresetFlags();
+    if (!state.labor[typeKey] || state.labor[typeKey].length <= 1) {
+      state.labor[typeKey] = [{ materialId: null, unitCost: 0, qty: 0 }];
     } else {
-      state.labor.magnets.splice(i, 1);
+      state.labor[typeKey].splice(i, 1);
     }
     renderCalculatorWithScroll();
   };
-  window.selectMagnet = (i, value) => {
-    const line = state.labor.magnets[i];
-    const all = getMagnetOptions().groups.flatMap(g => g.items);
+
+  window.selectFunctionalItem = (typeKey, i, value) => {
+    clearPresetFlags();
+    const line = state.labor[typeKey][i];
+    const all = getFunctionalOptions(typeKey).groups.flatMap(g => g.items);
     const item = all.find(m => String(m.id) === String(value));
     line.materialId = item ? item.id : null;
     line.unitCost = item ? (Number(item.cost_per_unit) || 0) : 0;
     if (item && (!line.qty || line.qty <= 0)) line.qty = 1;
     renderCalculatorWithScroll();
   };
-  window.updateMagnetQty = (i, value) => {
-    state.labor.magnets[i].qty = Math.max(0, parseInt(value, 10) || 0);
+
+  window.updateFunctionalQty = (typeKey, i, value) => {
+    clearPresetFlags();
+    state.labor[typeKey][i].qty = Math.max(0, parseInt(value, 10) || 0);
     renderCalculatorWithScroll();
   };
 
-  const cleanMagnetName = (name) => String(name || '').replace(/^IMANES?\s+/i, '').trim();
-
-  // --- CYBER PICKER MODAL (Filamento & Imanes) ---
+  // --- CYBER PICKER MODAL (Filamento, Imanes & NFC) ---
   window.closeCyberPicker = () => {
     const el = document.getElementById('zylox-cyber-picker');
     if (el) el.remove();
@@ -450,7 +538,7 @@ function Calculator() {
             <div class="min-w-0 flex-1">
               <div class="text-xs font-bold text-white uppercase tracking-wide truncate flex items-center gap-2">
                 ${isSel ? '<span class="text-[#39FF14]">▸</span>' : ''}
-                <span class="truncate">${m.display_name}</span>
+                <span class="truncate">${escHtml(m.display_name)}</span>
               </div>
               <div class="text-[10px] font-mono mt-0.5 ${noStock ? 'text-amber-400' : 'text-zinc-500'}">
                 ${noStock ? '⚠️ SIN STOCK' : `STOCK: ${formatCurrency(m.current_quantity)}g`}
@@ -502,16 +590,17 @@ function Calculator() {
     document.body.appendChild(modal);
   };
 
-  window.openMagnetPicker = (lineIndex) => {
+  window.openFunctionalPicker = (typeKey, lineIndex) => {
     window.closeCyberPicker();
-    const mo = getMagnetOptions();
-    const currentId = state.labor.magnets[lineIndex]?.materialId;
+    const cfg = FUNCTIONAL_TYPES[typeKey];
+    const fo = getFunctionalOptions(typeKey);
+    const currentId = state.labor[typeKey]?.[lineIndex]?.materialId;
     let activeTab = 'all';
     let searchTerm = '';
 
-    const renderMagnetList = () => {
+    const renderList = () => {
       const q = searchTerm.trim().toLowerCase();
-      const visibleGroups = mo.groups
+      const visibleGroups = fo.groups
         .filter(g => activeTab === 'all' || g.key === activeTab)
         .map(g => ({
           ...g,
@@ -532,9 +621,9 @@ function Calculator() {
           ${g.filtered.map(it => {
             const isSel = String(currentId) === String(it.id);
             const noStock = Number(it.current_quantity) <= 0;
-            const label = cleanMagnetName(it.display_name);
+            const label = escHtml(cfg.cleanName(it.display_name));
             return `
-              <div onclick="selectMagnet(${lineIndex}, '${it.id}'); closeCyberPicker();"
+              <div onclick="selectFunctionalItem('${typeKey}', ${lineIndex}, '${it.id}'); closeCyberPicker();"
                    class="cyber-picker-item ${isSel ? 'is-selected' : ''} p-3 flex items-center justify-between gap-3">
                 <div class="min-w-0 flex-1">
                   <div class="text-xs font-bold text-white uppercase tracking-wide truncate flex items-center gap-2">
@@ -558,30 +647,28 @@ function Calculator() {
 
     const updateTabsUI = () => {
       ['all', 'circular', 'rectangular'].forEach(tab => {
-        const btn = document.getElementById(`magnet-tab-${tab}`);
+        const btn = document.getElementById(`func-tab-${tab}`);
         if (!btn) return;
-        if (tab === activeTab) {
-          btn.className = 'flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider bg-purple-600 text-white font-bold';
-        } else {
-          btn.className = 'flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider bg-zinc-800 text-zinc-400 hover:text-white';
-        }
+        btn.className = tab === activeTab
+          ? 'flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider bg-purple-600 text-white font-bold'
+          : 'flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider bg-zinc-800 text-zinc-400 hover:text-white';
       });
     };
 
-    window._setMagnetPickerTab = (tab) => {
+    window._setFunctionalPickerTab = (tab) => {
       activeTab = tab;
       updateTabsUI();
       const listEl = document.getElementById('cyber-picker-list');
-      if (listEl) listEl.innerHTML = renderMagnetList();
+      if (listEl) listEl.innerHTML = renderList();
     };
 
-    window._filterMagnetPicker = (val) => {
+    window._filterFunctionalPicker = (val) => {
       searchTerm = val;
       const listEl = document.getElementById('cyber-picker-list');
-      if (listEl) listEl.innerHTML = renderMagnetList();
+      if (listEl) listEl.innerHTML = renderList();
     };
 
-    const totalCount = mo.groups.reduce((acc, g) => acc + g.items.length, 0);
+    const totalCount = fo.groups.reduce((acc, g) => acc + g.items.length, 0);
     const modal = document.createElement('div');
     modal.id = 'zylox-cyber-picker';
     modal.className = 'fixed inset-0 z-[250] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in';
@@ -592,26 +679,26 @@ function Calculator() {
           <div class="flex items-center justify-between">
             <div>
               <div class="text-[10px] font-mono text-purple-400 uppercase tracking-widest">// INVENTARIO · FUNCIONAL</div>
-              <h3 class="text-sm font-black text-white uppercase italic">Seleccionar Imán</h3>
+              <h3 class="text-sm font-black text-white uppercase italic">Seleccionar ${cfg.singular}</h3>
             </div>
-            <span class="text-[10px] font-mono text-[#39FF14] bg-[#39FF14]/10 border border-[#39FF14]/30 px-2 py-0.5">${totalCount} MEDIDAS</span>
+            <span class="text-[10px] font-mono text-[#39FF14] bg-[#39FF14]/10 border border-[#39FF14]/30 px-2 py-0.5">${totalCount} ${cfg.countLabel}</span>
           </div>
           <div class="flex gap-1">
-            <button id="magnet-tab-all" onclick="window._setMagnetPickerTab('all')" class="flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider bg-purple-600 text-white font-bold">Todos</button>
-            <button id="magnet-tab-circular" onclick="window._setMagnetPickerTab('circular')" class="flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider bg-zinc-800 text-zinc-400 hover:text-white">Circulares</button>
-            <button id="magnet-tab-rectangular" onclick="window._setMagnetPickerTab('rectangular')" class="flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider bg-zinc-800 text-zinc-400 hover:text-white">Rectangulares</button>
+            <button id="func-tab-all" onclick="window._setFunctionalPickerTab('all')" class="flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider bg-purple-600 text-white font-bold">Todos</button>
+            <button id="func-tab-circular" onclick="window._setFunctionalPickerTab('circular')" class="flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider bg-zinc-800 text-zinc-400 hover:text-white">Circulares</button>
+            <button id="func-tab-rectangular" onclick="window._setFunctionalPickerTab('rectangular')" class="flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider bg-zinc-800 text-zinc-400 hover:text-white">Rectangulares</button>
           </div>
           <div class="relative">
-            <input type="text" oninput="window._filterMagnetPicker(this.value)"
+            <input type="text" oninput="window._filterFunctionalPicker(this.value)"
               class="w-full h-10 bg-black/70 border border-zinc-700 px-3 text-xs font-mono text-white focus:outline-none placeholder-zinc-600"
-              placeholder="Buscar medida (ej. 6x2, 8x3)..." autofocus />
+              placeholder="${cfg.searchPlaceholder}" autofocus />
           </div>
         </div>
         <div id="cyber-picker-list" class="flex-1 overflow-y-auto p-3 space-y-3 no-scrollbar">
-          ${renderMagnetList()}
+          ${renderList()}
         </div>
         <div class="p-3 border-t border-zinc-800 flex gap-2 shrink-0">
-          ${currentId ? `<button onclick="selectMagnet(${lineIndex}, ''); closeCyberPicker();" class="flex-1 py-2.5 bg-zinc-800 border border-zinc-700 text-zinc-400 hover:text-red-400 text-xs font-bold uppercase">Limpiar</button>` : ''}
+          ${currentId ? `<button onclick="selectFunctionalItem('${typeKey}', ${lineIndex}, ''); closeCyberPicker();" class="flex-1 py-2.5 bg-zinc-800 border border-zinc-700 text-zinc-400 hover:text-red-400 text-xs font-bold uppercase">Limpiar</button>` : ''}
           <button onclick="closeCyberPicker()" class="flex-1 py-2.5 bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-white text-xs font-bold uppercase">Cerrar</button>
         </div>
       </div>
@@ -619,163 +706,59 @@ function Calculator() {
     document.body.appendChild(modal);
   };
 
-  // --- NFC del inventario (paso 3, Insumos: Funcional=3 > NFC=91 > Circular=92, Rectangular=93) ---
-  const NFC_GROUPS = [{ key: 'circular', label: 'Circulares' }, { key: 'rectangular', label: 'Rectangulares' }];
-  const cleanNfcName = (name) => String(name || '').replace(/^NFC\s+/i, '').trim();
-  const getNfcOptions = () => {
-    let loading = false, error = false;
-    const groups = NFC_GROUPS.map(g => {
-      const rootId = NFC_ROOTS[g.key];
-      if (!rootId) { error = true; return { ...g, items: [] }; }
-      const cached = state._materialOptions && state._materialOptions[rootId];
-      if (!cached) { loading = true; loadMaterialOptions(rootId); return { ...g, items: [] }; }
-      if (cached.error) error = true;
-      return { ...g, items: cached.items || [] };
-    });
-    return { loading, error, groups };
-  };
-  window.addNfcLine = () => {
-    state.labor.nfc = state.labor.nfc || [];
-    state.labor.nfc.push({ materialId: null, unitCost: 0, qty: 0 });
-    renderCalculatorWithScroll();
-  };
-  window.removeNfcLine = (i) => {
-    if (!state.labor.nfc || state.labor.nfc.length <= 1) {
-      state.labor.nfc = [{ materialId: null, unitCost: 0, qty: 0 }];
-    } else {
-      state.labor.nfc.splice(i, 1);
+  const renderFunctionalSection = (typeKey) => {
+    const cfg = FUNCTIONAL_TYPES[typeKey];
+    if (!state.labor[typeKey] || state.labor[typeKey].length === 0) {
+      state.labor[typeKey] = [{ materialId: null, unitCost: 0, qty: 0 }];
     }
-    renderCalculatorWithScroll();
-  };
-  window.selectNfc = (i, value) => {
-    const line = state.labor.nfc[i];
-    const all = getNfcOptions().groups.flatMap(g => g.items);
-    const item = all.find(m => String(m.id) === String(value));
-    line.materialId = item ? item.id : null;
-    line.unitCost = item ? (Number(item.cost_per_unit) || 0) : 0;
-    if (item && (!line.qty || line.qty <= 0)) line.qty = 1;
-    renderCalculatorWithScroll();
-  };
-  window.updateNfcQty = (i, value) => {
-    state.labor.nfc[i].qty = Math.max(0, parseInt(value, 10) || 0);
-    renderCalculatorWithScroll();
-  };
+    const fo = getFunctionalOptions(typeKey);
+    if (!fo.loading) syncFunctionalCosts(typeKey);
+    const lines = state.labor[typeKey];
+    const total = lines.reduce((a, line) => a + (Number(line.qty) || 0) * (Number(line.unitCost) || 0), 0);
+    const allItems = fo.groups.flatMap(g => g.items);
 
-  window.openNfcPicker = (lineIndex) => {
-    window.closeCyberPicker();
-    const no = getNfcOptions();
-    const currentId = state.labor.nfc[lineIndex]?.materialId;
-    let activeTab = 'all';
-    let searchTerm = '';
-
-    const renderNfcList = () => {
-      const q = searchTerm.trim().toLowerCase();
-      const visibleGroups = no.groups
-        .filter(g => activeTab === 'all' || g.key === activeTab)
-        .map(g => ({
-          ...g,
-          filtered: g.items.filter(it => !q || (it.display_name || '').toLowerCase().includes(q))
-        }))
-        .filter(g => g.filtered.length > 0);
-
-      if (visibleGroups.length === 0) {
-        return `<div class="text-center py-8 text-zinc-600 font-mono text-xs uppercase tracking-widest">Sin resultados</div>`;
-      }
-
-      return visibleGroups.map(g => `
-        <div class="space-y-1.5">
-          <div class="text-[10px] font-mono text-purple-400 uppercase tracking-widest px-1 pt-1 flex items-center justify-between">
-            <span>// ${g.label}</span>
-            <span class="text-zinc-600">${g.filtered.length}</span>
-          </div>
-          ${g.filtered.map(it => {
-            const isSel = String(currentId) === String(it.id);
-            const noStock = Number(it.current_quantity) <= 0;
-            const label = cleanNfcName(it.display_name);
-            return `
-              <div onclick="selectNfc(${lineIndex}, '${it.id}'); closeCyberPicker();"
-                   class="cyber-picker-item ${isSel ? 'is-selected' : ''} p-3 flex items-center justify-between gap-3">
-                <div class="min-w-0 flex-1">
-                  <div class="text-xs font-bold text-white uppercase tracking-wide truncate flex items-center gap-2">
-                    ${isSel ? '<span class="text-[#39FF14]">▸</span>' : ''}
-                    <span class="truncate">${label}</span>
-                  </div>
-                  <div class="text-[10px] font-mono mt-0.5 ${noStock ? 'text-amber-400' : 'text-zinc-500'}">
-                    ${noStock ? '⚠️ SIN STOCK' : `STOCK: ${formatCurrency(it.current_quantity)} u.`}
-                  </div>
-                </div>
-                <div class="text-right shrink-0">
-                  <div class="text-xs font-mono font-bold text-[#39FF14]">$${formatCurrency(it.cost_per_unit)}</div>
-                  <div class="text-[9px] font-mono text-zinc-500 uppercase">c/u</div>
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      `).join('<div class="my-2 border-t border-zinc-800/60"></div>');
-    };
-
-    const updateTabsUI = () => {
-      ['all', 'circular', 'rectangular'].forEach(tab => {
-        const btn = document.getElementById(`nfc-tab-${tab}`);
-        if (!btn) return;
-        if (tab === activeTab) {
-          btn.className = 'flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider bg-purple-600 text-white font-bold';
-        } else {
-          btn.className = 'flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider bg-zinc-800 text-zinc-400 hover:text-white';
-        }
-      });
-    };
-
-    window._setNfcPickerTab = (tab) => {
-      activeTab = tab;
-      updateTabsUI();
-      const listEl = document.getElementById('cyber-picker-list');
-      if (listEl) listEl.innerHTML = renderNfcList();
-    };
-
-    window._filterNfcPicker = (val) => {
-      searchTerm = val;
-      const listEl = document.getElementById('cyber-picker-list');
-      if (listEl) listEl.innerHTML = renderNfcList();
-    };
-
-    const totalCount = no.groups.reduce((acc, g) => acc + g.items.length, 0);
-    const modal = document.createElement('div');
-    modal.id = 'zylox-cyber-picker';
-    modal.className = 'fixed inset-0 z-[250] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in';
-    modal.onclick = (e) => { if (e.target === modal) window.closeCyberPicker(); };
-    modal.innerHTML = `
-      <div class="bg-zinc-900 border border-purple-500/40 w-full max-w-md max-h-[82vh] flex flex-col p-0 shadow-2xl">
-        <div class="p-4 border-b border-zinc-800 shrink-0 space-y-3">
-          <div class="flex items-center justify-between">
-            <div>
-              <div class="text-[10px] font-mono text-purple-400 uppercase tracking-widest">// INVENTARIO · FUNCIONAL</div>
-              <h3 class="text-sm font-black text-white uppercase italic">Seleccionar NFC</h3>
+    let bodyHtml = '';
+    if (fo.loading) {
+      bodyHtml = `<div class="p-4 bg-zinc-800 rounded-lg text-sm text-zinc-500 flex items-center gap-2">⏳ Cargando ${cfg.emptyLabel} de tu inventario...</div>`;
+    } else if (fo.error && allItems.length === 0) {
+      bodyHtml = `<div class="p-4 bg-red-500/10 border border-red-500/30 rounded-lg text-sm text-red-400">⚠️ No pude conectar con tu inventario de ${cfg.emptyLabel}.</div>`;
+    } else if (allItems.length === 0) {
+      bodyHtml = `<div class="p-4 bg-amber-500/10 border border-amber-500/30 rounded-lg text-sm text-amber-400">⚠️ Todavía no tienes ${cfg.emptyLabel} cargados en tu inventario.</div>`;
+    } else {
+      bodyHtml = `<div class="space-y-3">
+        ${lines.map((line, i) => {
+          const selItem = allItems.find(x => String(x.id) === String(line.materialId));
+          const noStock = selItem && Number(selItem.current_quantity) <= 0;
+          return `
+        <div class="flex gap-2 items-center">
+          <div onclick="openFunctionalPicker('${typeKey}', ${i})" class="cyber-select-trigger flex-1 min-w-0 px-3 py-3 flex items-center justify-between gap-2">
+            <div class="min-w-0 flex-1 flex items-center gap-2">
+              ${selItem ? `
+                <span class="text-xs font-bold text-white uppercase truncate">${escHtml(cfg.cleanName(selItem.display_name))}</span>
+                ${noStock ? '<span class="text-[10px] text-amber-400 shrink-0">⚠️</span>' : ''}
+              ` : `<span class="text-xs font-mono text-zinc-500 uppercase">${cfg.placeholder}</span>`}
             </div>
-            <span class="text-[10px] font-mono text-[#39FF14] bg-[#39FF14]/10 border border-[#39FF14]/30 px-2 py-0.5">${totalCount} OPCIONES</span>
+            <div class="flex items-center gap-2 shrink-0">
+              ${selItem ? `<span class="text-[11px] font-mono font-bold text-[#39FF14]">$${formatCurrency(selItem.cost_per_unit)}</span>` : ''}
+              <span class="text-purple-400 text-xs font-mono">▾</span>
+            </div>
           </div>
-          <div class="flex gap-1">
-            <button id="nfc-tab-all" onclick="window._setNfcPickerTab('all')" class="flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider bg-purple-600 text-white font-bold">Todos</button>
-            <button id="nfc-tab-circular" onclick="window._setNfcPickerTab('circular')" class="flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider bg-zinc-800 text-zinc-400 hover:text-white">Circulares</button>
-            <button id="nfc-tab-rectangular" onclick="window._setNfcPickerTab('rectangular')" class="flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider bg-zinc-800 text-zinc-400 hover:text-white">Rectangulares</button>
-          </div>
-          <div class="relative">
-            <input type="text" oninput="window._filterNfcPicker(this.value)"
-              class="w-full h-10 bg-black/70 border border-zinc-700 px-3 text-xs font-mono text-white focus:outline-none placeholder-zinc-600"
-              placeholder="Buscar NFC..." autofocus />
-          </div>
-        </div>
-        <div id="cyber-picker-list" class="flex-1 overflow-y-auto p-3 space-y-3 no-scrollbar">
-          ${renderNfcList()}
-        </div>
-        <div class="p-3 border-t border-zinc-800 flex gap-2 shrink-0">
-          ${currentId ? `<button onclick="selectNfc(${lineIndex}, ''); closeCyberPicker();" class="flex-1 py-2.5 bg-zinc-800 border border-zinc-700 text-zinc-400 hover:text-red-400 text-xs font-bold uppercase">Limpiar</button>` : ''}
-          <button onclick="closeCyberPicker()" class="flex-1 py-2.5 bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-white text-xs font-bold uppercase">Cerrar</button>
-        </div>
+          <input type="text" inputmode="numeric" value="${line.qty || ''}" oninput="window.calculatorState.labor['${typeKey}'][${i}].qty = Math.max(0, parseInt(this.value, 10) || 0)" onblur="updateFunctionalQty('${typeKey}', ${i}, this.value)" class="w-16 bg-zinc-800 border border-zinc-700 rounded-lg px-2 py-3 text-sm text-cyan-400 font-bold text-right focus:outline-none focus:border-cyan-500" placeholder="u" maxlength="4" />
+          ${lines.length > 1 || line.materialId ? `<button onclick="removeFunctionalLine('${typeKey}', ${i})" class="text-zinc-500 hover:text-red-400 px-2 text-lg">✕</button>` : `<div class="w-7"></div>`}
+        </div>`;
+        }).join('')}
       </div>
-    `;
-    document.body.appendChild(modal);
+      <button onclick="addFunctionalLine('${typeKey}')" class="mt-3 text-sm text-cyan-400 font-semibold">+ Agregar ${cfg.singular}</button>
+      ${lines.some(l => l.materialId && l.qty > 0) ? `<div class="mt-4 pt-4 border-t border-zinc-800 space-y-1">
+        ${lines.filter(l => l.materialId && l.qty > 0).map(l => { const it = allItems.find(x => String(x.id) === String(l.materialId)); return `<div class="flex justify-between text-xs"><span class="text-zinc-500">${l.qty} × ${it ? escHtml(cfg.cleanName(it.display_name)) : '?'}</span><span class="text-zinc-300 font-mono">${formatCurrency(l.qty * l.unitCost)}</span></div>`; }).join('')}
+        <div class="flex justify-between text-sm pt-1"><span class="text-white font-bold">Total ${cfg.title}</span><span class="text-cyan-400 font-mono font-bold">${formatCurrency(total)}</span></div>
+      </div>` : ''}`;
+    }
+
+    return `<div class="pt-4 mt-4 border-t border-zinc-800">
+      <h3 class="text-sm font-bold text-white mb-3">${cfg.title}</h3>
+      ${bodyHtml}
+    </div>`;
   };
 
   window.removeColorSlot = (index) => {
@@ -829,6 +812,7 @@ function Calculator() {
   };
 
   window.nextStep = () => {
+    flushDebounceTimers();
     if (state.step === 1 && !state.config.kwhPrice) return showNotification('Faltan datos de configuración', 'warning');
     if (state.step === 2) {
       const rootId = FILAMENT_ROOTS[state.config.material];
@@ -838,29 +822,31 @@ function Calculator() {
       }
       if (!state.print.printHours || !state.print.materialCost) return showNotification('Faltan datos de impresión', 'warning');
     }
-    // Si hay preset activo en paso 3, saltar directamente a resultados
-    if (state.step === 3 && state._activePreset) {
-      state.results = window.Calculations.calculateQuote({ config: state.config, print: state.print, labor: state.labor, logistics: state.logistics, pricing: state.pricing });
-      state.step = 6;
-      renderCalculator();
-      scrollToTop();
-      return;
+    if (state.step === 3) {
+      syncFunctionalCosts('magnets');
+      syncFunctionalCosts('nfc');
     }
     if (state.step === 4) {
+      const pkgRoot = PACKAGING_ROOTS[state.logistics.packagingType];
+      const cachedPkg = state._materialOptions && state._materialOptions[pkgRoot];
+      if (!state.logistics.packagingIsCustom && state.logistics.packagingMaterialId && cachedPkg && !cachedPkg.error) {
+        const pkgItem = cachedPkg.items.find(p => String(p.id) === String(state.logistics.packagingMaterialId));
+        if (pkgItem) state.logistics.packagingCost = Number(pkgItem.cost_per_unit) || 0;
+      }
       if (state.logistics.shipping === 'urgente' && !state.logistics.shippingCustom) return showNotification('Falta costo de envío', 'warning');
       if (!state.logistics.packagingMaterialId && !state.logistics.packagingCost) return showNotification('Falta seleccionar el empaque', 'warning');
     }
     if (state.step === 5) {
+      state.pricing.profitMargin = Math.min(95, Math.max(0, Number(state.pricing.profitMargin) || 0));
       state.results = window.Calculations.calculateQuote({ config: state.config, print: state.print, labor: state.labor, logistics: state.logistics, pricing: state.pricing });
       state.step = 6;
     } else if (state.step < 6) state.step++;
     renderCalculator();
     scrollToTop();
   };
-  window.prevStep = () => { if (state.step > 1) state.step--; renderCalculator(); scrollToTop(); };
-  window.resetCalculator = () => { delete window.calculatorState; navigateTo('home'); };
+  window.prevStep = () => { flushDebounceTimers(); if (state.step > 1) state.step--; renderCalculator(); scrollToTop(); };
+  window.resetCalculator = () => { flushDebounceTimers(); delete window.calculatorState; navigateTo('home'); };
 
-  const getProgress = () => (state.step / 6) * 100;
   let content = '';
 
   // --- CONTENIDO DEL CÓDIGO ORIGINAL (SIN MODIFICAR LÓGICA NI LABELS) ---
@@ -927,7 +913,7 @@ function Calculator() {
           <label class="block text-sm text-zinc-400 mb-3">Tipo de Impresión</label>
           <div class="grid grid-cols-2 gap-3 mb-4"><button onclick="updatePrint('isPiece', 'single')" class="py-3 rounded-lg border-2 transition ${state.print.isPiece === 'single' ? 'border-cyan-500 bg-cyan-500/10 text-cyan-400' : 'border-zinc-700 text-zinc-400'}">Pieza Única</button><button onclick="updatePrint('isPiece', 'multi')" class="py-3 rounded-lg border-2 transition ${state.print.isPiece === 'multi' ? 'border-cyan-500 bg-cyan-500/10 text-cyan-400' : 'border-zinc-700 text-zinc-400'}">Multipieza</button></div>
           ${state.print.isPiece === 'multi' ? `<div class="mb-4"><label class="block text-sm text-zinc-400 mb-2">Cantidad de Placas</label><input type="text" inputmode="numeric" min="1" value="${state.print.plateCount}" oninput="debouncedUpdate('plateCount', 'print', parseInt(this.value) || 1)" onblur="handleInputBlur('plateCount', 'print', parseInt(this.value) || 1)" class="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-4 py-3 text-lg font-bold text-white focus:outline-none focus:border-cyan-500" /></div>` : ''}
-          <div class="pt-4 border-t border-zinc-800"><label class="block text-sm text-zinc-400 mb-2 flex items-center gap-2">${Icons.Snowflake()} Enfriamiento Base (min)</label><input type="text" inputmode="numeric" value="${state.print.coolMinutes || selectedMaterial.coolMinutes}" oninput="debouncedUpdate('coolMinutes', 'print', parseInt(this.value) || 0)" onblur="handleInputBlur('coolMinutes', 'print', parseInt(this.value) || 0)" class="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-4 py-3 text-lg font-bold text-white focus:outline-none focus:border-cyan-500" /><p class="text-xs text-zinc-500 mt-2">${state.print.isPiece === 'multi' ? `Se multiplicará por ${state.print.plateCount || 1} placas = ${(state.print.coolMinutes || selectedMaterial.coolMinutes) * (Number(state.print.plateCount) || 1)} min total` : `Recomendado ${selectedMaterial.name}: ${selectedMaterial.coolMinutes} min`}</p></div>
+          <div class="pt-4 border-t border-zinc-800"><label class="block text-sm text-zinc-400 mb-2 flex items-center gap-2">${Icons.Snowflake()} Enfriamiento Base (min)</label><input type="text" inputmode="numeric" value="${state.print.coolMinutes ?? selectedMaterial.coolMinutes}" oninput="debouncedUpdate('coolMinutes', 'print', this.value === '' ? 0 : Math.max(0, parseInt(this.value, 10) || 0))" onblur="handleInputBlur('coolMinutes', 'print', this.value === '' ? 0 : Math.max(0, parseInt(this.value, 10) || 0))" class="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-4 py-3 text-lg font-bold text-white focus:outline-none focus:border-cyan-500" /><p class="text-xs text-zinc-500 mt-2">${state.print.isPiece === 'multi' ? `Se multiplicará por ${state.print.plateCount || 1} placas = ${(state.print.coolMinutes ?? selectedMaterial.coolMinutes) * (Number(state.print.plateCount) || 1)} min total` : `Recomendado ${selectedMaterial.name}: ${selectedMaterial.coolMinutes} min`}</p></div>
         </div>
         <div class="bg-zinc-900 rounded-2xl p-5 border border-zinc-800">
           <label class="block text-sm text-zinc-400 mb-4 flex items-center gap-2">${Icons.Package()} Colores y Material</label>
@@ -999,15 +985,7 @@ function Calculator() {
 
   else if (state.step === 3) {
     // --- PRESETS DE PRODUCTO ---
-    const getPresetTierCost = (val, costConfig) => {
-      const tiers = (typeof costConfig === 'object' && costConfig !== null)
-        ? costConfig
-        : { max: costConfig, mid: costConfig / 2, min: costConfig / 4 };
-      if (val === true || val === 'max') return tiers.max;
-      if (val === 'mid') return tiers.mid;
-      if (val === 'min') return tiers.min;
-      return 0;
-    };
+    const getPresetTierCost = getTieredCost;
 
     const PRODUCT_PRESETS = {
       guardianes: {
@@ -1348,7 +1326,7 @@ function Calculator() {
         <!-- MANUAL PANEL -->
         <div class="bg-zinc-900 rounded-2xl p-5 border border-zinc-800">
           <label class="block text-sm text-zinc-400 mb-4">Nivel de Complejidad</label>
-          <div class="space-y-3">${Object.entries(COMPLEXITY_LEVELS).map(([key, level]) => { const isSelected = state.labor.complexity === key; const estimatedCost = (level.suppliesCost + ((level.postProcessMinutes + level.operatorMinutes) / 60 * 20000) * (1 + level.failureRisk)).toFixed(0); return `<button onclick="updateLabor('complexity', '${key}')" class="w-full p-4 rounded-xl border-2 transition text-left flex items-center justify-between ${isSelected ? 'border-cyan-500 bg-cyan-500/10' : 'border-zinc-700 bg-zinc-800'}"><span class="text-lg font-bold text-white">${level.name}</span><span class="text-sm text-cyan-400 font-mono">${formatCurrency(estimatedCost)}</span></button>`; }).join('')}</div>
+          <div class="space-y-3">${Object.entries(COMPLEXITY_LEVELS).map(([key, level]) => { const isSelected = state.labor.complexity === key; const laborOnlyCost = (((level.postProcessMinutes + level.operatorMinutes) / 60) * SYSTEM_CONFIG.HOURLY_LABOR_RATE * (state.config.amsMode ? (1 + SYSTEM_CONFIG.AMS_ADDITIONAL_RISK) : 1)).toFixed(0); return `<button onclick="updateLabor('complexity', '${key}')" class="w-full p-4 rounded-xl border-2 transition text-left flex items-center justify-between ${isSelected ? 'border-cyan-500 bg-cyan-500/10' : 'border-zinc-700 bg-zinc-800'}"><div><span class="text-lg font-bold text-white block">${level.name}</span><span class="text-[11px] font-mono text-zinc-500">Riesgo impresión: +${Math.round(level.failureRisk * 100)}%</span></div><span class="text-sm text-cyan-400 font-mono">$${formatCurrency(laborOnlyCost)}</span></button>`; }).join('')}</div>
           ${state.config.amsMode ? `<div class="mt-4 p-3 bg-cyan-500/10 border border-cyan-500/30 rounded-lg text-xs text-cyan-400">✓ Modo AMS activo: +2% adicional aplicado automáticamente</div>` : ''}
         </div>
         <div class="bg-zinc-900 rounded-2xl p-5 border border-zinc-800">
@@ -1356,100 +1334,16 @@ function Calculator() {
           <div class="grid grid-cols-2 gap-3">
             ${renderTieredToggle('Primer', 'primerToggle', 'labor', SYSTEM_CONFIG.PRIMER_COST, true)}
             ${renderTieredToggle('Laca', 'lacquerToggle', 'labor', SYSTEM_CONFIG.LACQUER_COST, true)}
-            ${renderTieredToggle('Lija', 'sandingToggle', 'labor', SYSTEM_CONFIG.SANDING_COST, true)}
-            ${renderTieredToggle('Pintura', 'paintToggle', 'labor', SYSTEM_CONFIG.PAINT_COST, true)}
-            ${renderTieredToggle('Llaveros', 'additionalsToggle', 'logistics', SYSTEM_CONFIG.EXTRAS_FLAT_COST, true)}
-            ${renderTieredToggle('Superbonder', 'superglueToggle', 'labor', SYSTEM_CONFIG.SUPERGLUE_COST, true)}
-            ${renderTieredToggle('Pinceles', 'brushToggle', 'labor', SYSTEM_CONFIG.BRUSH_COST, true)}
-            ${renderTieredToggle('Resina', 'resinToggle', 'labor', SYSTEM_CONFIG.RESIN_COST, true)}
+            ${renderTieredToggle('Lija', 'sandingToggle', 'labor', SYSTEM_CONFIG.SANDING_COST)}
+            ${renderTieredToggle('Pintura', 'paintToggle', 'labor', SYSTEM_CONFIG.PAINT_COST)}
+            ${renderTieredToggle('Llaveros', 'additionalsToggle', 'logistics', SYSTEM_CONFIG.EXTRAS_FLAT_COST)}
+            ${renderTieredToggle('Superbonder', 'superglueToggle', 'labor', SYSTEM_CONFIG.SUPERGLUE_COST)}
+            ${renderTieredToggle('Pinceles', 'brushToggle', 'labor', SYSTEM_CONFIG.BRUSH_COST)}
+            ${renderTieredToggle('Resina', 'resinToggle', 'labor', SYSTEM_CONFIG.RESIN_COST)}
             <div class="col-span-2 px-3 py-2 bg-zinc-800 rounded-lg flex items-center justify-between border border-amber-500/30"><div class="flex items-center gap-2"><span class="text-xs font-semibold">Otro/Varios</span><span class="text-[11px] font-mono text-amber-400">+10%</span></div><button onclick="updateLabor('otherSuppliesToggle', ${!state.labor.otherSuppliesToggle})" class="w-11 h-6 rounded-full transition relative shrink-0 ${state.labor.otherSuppliesToggle ? 'bg-amber-500' : 'bg-zinc-700'}"><div class="absolute top-1 left-1 w-4 h-4 bg-white rounded-full transition ${state.labor.otherSuppliesToggle ? 'translate-x-5' : ''}"></div></button></div>
           </div>
-          <div class="pt-4 mt-4 border-t border-zinc-800">
-            <h3 class="text-sm font-bold text-white mb-3">Imanes</h3>
-            ${(() => {
-              if (!state.labor.magnets || state.labor.magnets.length === 0) {
-                state.labor.magnets = [{ materialId: null, unitCost: 0, qty: 0 }];
-              }
-              const mo = getMagnetOptions();
-              const lines = state.labor.magnets;
-              const total = lines.reduce((a, m) => a + (Number(m.qty) || 0) * (Number(m.unitCost) || 0), 0);
-              const allItems = mo.groups.flatMap(g => g.items);
-              if (mo.loading) return `<div class="p-4 bg-zinc-800 rounded-lg text-sm text-zinc-500 flex items-center gap-2">⏳ Cargando imanes de tu inventario...</div>`;
-              if (mo.error && allItems.length === 0) return `<div class="p-4 bg-red-500/10 border border-red-500/30 rounded-lg text-sm text-red-400">⚠️ No pude conectar con tu inventario de imanes.</div>`;
-              if (allItems.length === 0) return `<div class="p-4 bg-amber-500/10 border border-amber-500/30 rounded-lg text-sm text-amber-400">⚠️ Todavía no tienes imanes cargados en tu inventario.</div>`;
-              return `<div class="space-y-3">
-                ${lines.map((m, i) => {
-                  const selItem = allItems.find(x => String(x.id) === String(m.materialId));
-                  const noStock = selItem && Number(selItem.current_quantity) <= 0;
-                  return `
-                <div class="flex gap-2 items-center">
-                  <div onclick="openMagnetPicker(${i})" class="cyber-select-trigger flex-1 min-w-0 px-3 py-3 flex items-center justify-between gap-2">
-                    <div class="min-w-0 flex-1 flex items-center gap-2">
-                      ${selItem ? `
-                        <span class="text-xs font-bold text-white uppercase truncate">${cleanMagnetName(selItem.display_name)}</span>
-                        ${noStock ? '<span class="text-[10px] text-amber-400 shrink-0">⚠️</span>' : ''}
-                      ` : `<span class="text-xs font-mono text-zinc-500 uppercase">Selecciona imán...</span>`}
-                    </div>
-                    <div class="flex items-center gap-2 shrink-0">
-                      ${selItem ? `<span class="text-[11px] font-mono font-bold text-[#39FF14]">$${formatCurrency(selItem.cost_per_unit)}</span>` : ''}
-                      <span class="text-purple-400 text-xs font-mono">▾</span>
-                    </div>
-                  </div>
-                  <input type="text" inputmode="numeric" value="${m.qty || ''}" oninput="window.calculatorState.labor.magnets[${i}].qty = Math.max(0, parseInt(this.value, 10) || 0)" onblur="updateMagnetQty(${i}, this.value)" class="w-16 bg-zinc-800 border border-zinc-700 rounded-lg px-2 py-3 text-sm text-cyan-400 font-bold text-right focus:outline-none focus:border-cyan-500" placeholder="u" maxlength="4" />
-                  ${lines.length > 1 || m.materialId ? `<button onclick="removeMagnetLine(${i})" class="text-zinc-500 hover:text-red-400 px-2 text-lg">✕</button>` : `<div class="w-7"></div>`}
-                </div>`;
-                }).join('')}
-              </div>
-              <button onclick="addMagnetLine()" class="mt-3 text-sm text-cyan-400 font-semibold">+ Agregar Imán</button>
-              ${lines.some(m => m.materialId && m.qty > 0) ? `<div class="mt-4 pt-4 border-t border-zinc-800 space-y-1">
-                ${lines.filter(m => m.materialId && m.qty > 0).map(m => { const it = allItems.find(x => String(x.id) === String(m.materialId)); return `<div class="flex justify-between text-xs"><span class="text-zinc-500">${m.qty} × ${it ? cleanMagnetName(it.display_name) : '?'}</span><span class="text-zinc-300 font-mono">${formatCurrency(m.qty * m.unitCost)}</span></div>`; }).join('')}
-                <div class="flex justify-between text-sm pt-1"><span class="text-white font-bold">Total Imanes</span><span class="text-cyan-400 font-mono font-bold">${formatCurrency(total)}</span></div>
-              </div>` : ''}`;
-            })()}
-          </div>
-          <div class="pt-4 mt-4 border-t border-zinc-800">
-            <h3 class="text-sm font-bold text-white mb-3">NFC</h3>
-            ${(() => {
-              if (!state.labor.nfc || state.labor.nfc.length === 0) {
-                state.labor.nfc = [{ materialId: null, unitCost: 0, qty: 0 }];
-              }
-              const no = getNfcOptions();
-              const lines = state.labor.nfc;
-              const total = lines.reduce((a, n) => a + (Number(n.qty) || 0) * (Number(n.unitCost) || 0), 0);
-              const allItems = no.groups.flatMap(g => g.items);
-              if (no.loading) return `<div class="p-4 bg-zinc-800 rounded-lg text-sm text-zinc-500 flex items-center gap-2">⏳ Cargando NFC de tu inventario...</div>`;
-              if (no.error && allItems.length === 0) return `<div class="p-4 bg-red-500/10 border border-red-500/30 rounded-lg text-sm text-red-400">⚠️ No pude conectar con tu inventario de NFC.</div>`;
-              if (allItems.length === 0) return `<div class="p-4 bg-amber-500/10 border border-amber-500/30 rounded-lg text-sm text-amber-400">⚠️ Todavía no tienes NFC cargados en tu inventario.</div>`;
-              return `<div class="space-y-3">
-                ${lines.map((n, i) => {
-                  const selItem = allItems.find(x => String(x.id) === String(n.materialId));
-                  const noStock = selItem && Number(selItem.current_quantity) <= 0;
-                  return `
-                <div class="flex gap-2 items-center">
-                  <div onclick="openNfcPicker(${i})" class="cyber-select-trigger flex-1 min-w-0 px-3 py-3 flex items-center justify-between gap-2">
-                    <div class="min-w-0 flex-1 flex items-center gap-2">
-                      ${selItem ? `
-                        <span class="text-xs font-bold text-white uppercase truncate">${cleanNfcName(selItem.display_name)}</span>
-                        ${noStock ? '<span class="text-[10px] text-amber-400 shrink-0">⚠️</span>' : ''}
-                      ` : `<span class="text-xs font-mono text-zinc-500 uppercase">Selecciona NFC...</span>`}
-                    </div>
-                    <div class="flex items-center gap-2 shrink-0">
-                      ${selItem ? `<span class="text-[11px] font-mono font-bold text-[#39FF14]">$${formatCurrency(selItem.cost_per_unit)}</span>` : ''}
-                      <span class="text-purple-400 text-xs font-mono">▾</span>
-                    </div>
-                  </div>
-                  <input type="text" inputmode="numeric" value="${n.qty || ''}" oninput="window.calculatorState.labor.nfc[${i}].qty = Math.max(0, parseInt(this.value, 10) || 0)" onblur="updateNfcQty(${i}, this.value)" class="w-16 bg-zinc-800 border border-zinc-700 rounded-lg px-2 py-3 text-sm text-cyan-400 font-bold text-right focus:outline-none focus:border-cyan-500" placeholder="u" maxlength="4" />
-                  ${lines.length > 1 || n.materialId ? `<button onclick="removeNfcLine(${i})" class="text-zinc-500 hover:text-red-400 px-2 text-lg">✕</button>` : `<div class="w-7"></div>`}
-                </div>`;
-                }).join('')}
-              </div>
-              <button onclick="addNfcLine()" class="mt-3 text-sm text-cyan-400 font-semibold">+ Agregar NFC</button>
-              ${lines.some(n => n.materialId && n.qty > 0) ? `<div class="mt-4 pt-4 border-t border-zinc-800 space-y-1">
-                ${lines.filter(n => n.materialId && n.qty > 0).map(n => { const it = allItems.find(x => String(x.id) === String(n.materialId)); return `<div class="flex justify-between text-xs"><span class="text-zinc-500">${n.qty} × ${it ? cleanNfcName(it.display_name) : '?'}</span><span class="text-zinc-300 font-mono">${formatCurrency(n.qty * n.unitCost)}</span></div>`; }).join('')}
-                <div class="flex justify-between text-sm pt-1"><span class="text-white font-bold">Total NFC</span><span class="text-cyan-400 font-mono font-bold">${formatCurrency(total)}</span></div>
-              </div>` : ''}`;
-            })()}
-          </div>
+          ${renderFunctionalSection('magnets')}
+          ${renderFunctionalSection('nfc')}
           <p class="text-xs text-zinc-500 mt-3">💡 Activa solo los que aplican. "Otro/Varios" suma 10% sobre el total de insumos activos (imprevistos, repetición de una capa, etc).</p>
         </div>
         `}
@@ -1460,7 +1354,12 @@ function Calculator() {
   else if (state.step === 4) {
     const packagingRootId = PACKAGING_ROOTS[state.logistics.packagingType];
     const cachedPackaging = state._materialOptions && state._materialOptions[packagingRootId];
-    if (!cachedPackaging) loadMaterialOptions(packagingRootId); // dispara el fetch, no bloquea este render
+    if (!cachedPackaging) {
+      loadMaterialOptions(packagingRootId); // dispara el fetch, no bloquea este render
+    } else if (!cachedPackaging.error && !state.logistics.packagingIsCustom && state.logistics.packagingMaterialId) {
+      const pkgMatch = cachedPackaging.items.find(p => String(p.id) === String(state.logistics.packagingMaterialId));
+      if (pkgMatch) state.logistics.packagingCost = Number(pkgMatch.cost_per_unit) || 0;
+    }
     content = `
       <div class="space-y-5 animate-fade-in">
         <h2 class="text-xl font-black text-cyan-400 uppercase italic">Logística</h2>
@@ -1486,12 +1385,12 @@ function Calculator() {
           <div class="pt-4 mt-1 border-t border-zinc-800">
             <h3 class="text-sm font-bold text-white mb-3">Materiales de Embalaje</h3>
             <div class="grid grid-cols-2 gap-3">
-              ${renderTieredToggle('Papel Burbuja', 'bubbleToggle', 'logistics', SYSTEM_CONFIG.BUBBLE_COST, false)}
-              ${renderTieredToggle('Colbón', 'glueToggle', 'logistics', SYSTEM_CONFIG.GLUE_COST, false)}
-              ${renderTieredToggle('Vinipel', 'vinipelToggle', 'logistics', SYSTEM_CONFIG.VINIPEL_COST, false)}
-              ${renderTieredToggle('Etiquetas', 'labelsToggle', 'logistics', SYSTEM_CONFIG.LABELS_COST, false)}
-              ${renderTieredToggle('Stickers', 'stickersToggle', 'logistics', SYSTEM_CONFIG.STICKERS_COST, false)}
-              ${renderTieredToggle('Otro/Varios', 'otherPackagingToggle', 'logistics', SYSTEM_CONFIG.OTHER_PACKAGING_COST, false)}
+              ${renderTieredToggle('Papel Burbuja', 'bubbleToggle', 'logistics', SYSTEM_CONFIG.BUBBLE_COST)}
+              ${renderTieredToggle('Colbón', 'glueToggle', 'logistics', SYSTEM_CONFIG.GLUE_COST)}
+              ${renderTieredToggle('Vinipel', 'vinipelToggle', 'logistics', SYSTEM_CONFIG.VINIPEL_COST)}
+              ${renderTieredToggle('Etiquetas', 'labelsToggle', 'logistics', SYSTEM_CONFIG.LABELS_COST)}
+              ${renderTieredToggle('Stickers', 'stickersToggle', 'logistics', SYSTEM_CONFIG.STICKERS_COST)}
+              ${renderTieredToggle('Otro/Varios', 'otherPackagingToggle', 'logistics', SYSTEM_CONFIG.OTHER_PACKAGING_COST)}
             </div>
             <p class="text-xs text-zinc-500 mt-3">💡 Montos temporales, pendientes de ajuste</p>
           </div>
@@ -1510,8 +1409,8 @@ function Calculator() {
           <select onchange="updatePricing('gateway', this.value)" class="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-4 py-3 text-white font-semibold">${GATEWAYS.map(g => `<option value="${g.id}" ${state.pricing.gateway === g.id ? 'selected' : ''}>${g.name}${g.rate > 0 ? ` (${g.rate}%)` : ' (0%)'}</option>`).join('')}</select>
         </div>
         <div class="bg-zinc-900 rounded-2xl p-5 border border-zinc-800">
-          <label class="block text-sm text-zinc-400 mb-3 flex items-center gap-2">${Icons.TrendingUp()} Margen de Ganancia</label>
-          <div class="flex items-center gap-3 mb-4"><input type="text" inputmode="decimal" value="${state.pricing.profitMargin}" oninput="debouncedUpdate('profitMargin', 'pricing', parseFloat(this.value) || 0)" onblur="handleInputBlur('profitMargin', 'pricing', parseFloat(this.value) || 0)" class="w-24 bg-zinc-800 border border-zinc-700 rounded-lg px-4 py-3 text-center text-2xl font-bold text-cyan-400 focus:outline-none focus:border-cyan-500" /><span class="text-2xl text-white">%</span><div class="text-xs text-zinc-500 flex-1">≈ Multiplicar por <span class="text-white font-bold">${(1 / (1 - state.pricing.profitMargin / 100)).toFixed(1)}x</span></div></div>
+          <label class="block text-sm text-zinc-400 mb-3 flex items-center gap-2">${Icons.TrendingUp()} Margen de Ganancia (máx. 95%)</label>
+          <div class="flex items-center gap-3 mb-4"><input type="text" inputmode="decimal" value="${state.pricing.profitMargin}" oninput="debouncedUpdate('profitMargin', 'pricing', Math.min(95, Math.max(0, parseFloat(this.value) || 0)))" onblur="handleInputBlur('profitMargin', 'pricing', Math.min(95, Math.max(0, parseFloat(this.value) || 0)))" class="w-24 bg-zinc-800 border border-zinc-700 rounded-lg px-4 py-3 text-center text-2xl font-bold text-cyan-400 focus:outline-none focus:border-cyan-500" /><span class="text-2xl text-white">%</span><div class="text-xs text-zinc-500 flex-1">≈ Multiplicar por <span class="text-white font-bold">${(1 / (1 - Math.min(95, Math.max(0, Number(state.pricing.profitMargin) || 0)) / 100)).toFixed(1)}x</span></div></div>
         </div>
         <div class="bg-zinc-900 rounded-2xl p-5 border border-zinc-800">
           <label class="block text-sm text-zinc-400 mb-2 flex items-center gap-2">${Icons.Sparkles()} Cargo Personalizado</label>
@@ -1564,8 +1463,8 @@ function Calculator() {
             <div class="flex justify-between"><span class="text-zinc-400">📦 Material ${(state.config.material || 'PLA').toUpperCase()}${state.print.supportsAmount !== 'none' ? ' (incl. soportes extra)' : ''}</span><span class="font-mono text-white font-bold">${formatCurrency(r.breakdown.material)}</span></div>
             <div class="flex justify-between"><span class="text-zinc-400">🎲 Prima de Riesgo (margen de error)</span><span class="font-mono text-white font-bold">${formatCurrency(r.breakdown.failureRiskPremium)}</span></div>
             <div class="pt-2 mt-1 border-t border-zinc-800 flex justify-between"><span class="text-zinc-400 text-xs uppercase font-bold">🎨 Insumos</span><span class="font-mono text-white font-bold">${formatCurrency(r.breakdown.supplies)}</span></div>
-            ${r.breakdown.suppliesDetail.primer > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Primer</span><span class="font-mono text-white">${formatCurrency(r.breakdown.suppliesDetail.primer)}</span></div>` : ''}
-            ${r.breakdown.suppliesDetail.lacquer > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Laca</span><span class="font-mono text-white">${formatCurrency(r.breakdown.suppliesDetail.lacquer)}</span></div>` : ''}
+            ${r.breakdown.suppliesDetail.primer > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Primer${['x2', 'x3', 'x4'].includes(state.labor.primerToggle) ? ` (${state.labor.primerToggle})` : ''}</span><span class="font-mono text-white">${formatCurrency(r.breakdown.suppliesDetail.primer)}</span></div>` : ''}
+            ${r.breakdown.suppliesDetail.lacquer > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Laca${['x2', 'x3', 'x4'].includes(state.labor.lacquerToggle) ? ` (${state.labor.lacquerToggle})` : ''}</span><span class="font-mono text-white">${formatCurrency(r.breakdown.suppliesDetail.lacquer)}</span></div>` : ''}
             ${r.breakdown.suppliesDetail.sanding > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Lija</span><span class="font-mono text-white">${formatCurrency(r.breakdown.suppliesDetail.sanding)}</span></div>` : ''}
             ${r.breakdown.suppliesDetail.paint > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Pintura</span><span class="font-mono text-white">${formatCurrency(r.breakdown.suppliesDetail.paint)}</span></div>` : ''}
             ${r.breakdown.suppliesDetail.magnets > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Llaveros</span><span class="font-mono text-white">${formatCurrency(r.breakdown.suppliesDetail.magnets)}</span></div>` : ''}
@@ -1610,7 +1509,7 @@ function Calculator() {
       if (state.step > 1) {
         parent.stageBack = () => window.prevStep && window.prevStep();
       } else {
-        parent.stageBack = () => navigateTo('home');
+        parent.stageBack = () => state.editingId ? navigateTo('history') : navigateTo('type-selector');
       }
     }
   }, 0);
@@ -1652,17 +1551,15 @@ window.renderCalculatorWithScroll = () => {
 // 3. PACKAGE CALCULATOR (FULL ORIGINAL LOGIC RESTORED)
 // ============================================
 function PackageCalculator() {
-  const Icons = getIcons();
   if (!window.packageState) {
     window.packageState = {
       step: 1,
       quotes: [],
       selectedQuotes: {},
       variantOverrides: {},
-      logistics: { shipping: 'local', packagingSize: 'large' },
-      profitMargin: 15,
+      logistics: { shipping: 'local', shippingCustom: 0, packagingSize: 'real' },
       manualPrice: null,
-      results: null,
+      n1Results: null,
       loading: true
     };
     loadQuotesForPackage();
@@ -1674,7 +1571,6 @@ function PackageCalculator() {
 }
 
 function renderPackageStep1(state) {
-  const Icons = window.Icons;
   const { formatCurrency } = window.Formatters;
 
   // Sync with parent header
@@ -1691,7 +1587,7 @@ function renderPackageStep1(state) {
       <main class="flex-1 overflow-y-auto pb-32 p-5 pt-2">
         <div class="max-w-md mx-auto">
           <p class="text-sm text-zinc-400 mb-4">Selecciona las cotizaciones que quieres incluir en el paquete:</p>
-          ${state.quotes.length === 0 ? `<div class="text-center py-20"><div class="text-6xl mb-4 grayscale opacity-50">📦</div><h2 class="text-lg font-bold text-white mb-2">No hay cotizaciones</h2><p class="text-xs text-zinc-500 mb-6 font-mono">Crea algunas cotizaciones primero</p><button onclick="navigateTo('calculator')" class="bg-purple-600 text-white px-6 py-3 text-xs font-bold uppercase tracking-widest clip-path-button">Crear Cotización</button></div>` : `
+          ${state.quotes.length === 0 ? `<div class="text-center py-20"><div class="text-6xl mb-4 grayscale opacity-50">📦</div><h2 class="text-lg font-bold text-white mb-2">No hay cotizaciones</h2><p class="text-xs text-zinc-500 mb-6 font-mono">Crea algunas cotizaciones primero</p><button onclick="delete window.calculatorState; navigateTo('calculator')" class="bg-purple-600 text-white px-6 py-3 text-xs font-bold uppercase tracking-widest clip-path-button">Crear Cotización</button></div>` : `
             <div class="space-y-6">
               ${Object.entries(
                 state.quotes.reduce((acc, quote) => {
@@ -1779,8 +1675,6 @@ function renderPackageStep2(state) {
   const selectedQuoteObjects = expandSelectedQuotes(state);
   if (!state.n1Results) { state.n1Results = window.Calculations.calculatePackageN1(selectedQuoteObjects, state.logistics); }
   const n1 = state.n1Results;
-  if (!state.results) calculatePackageResults();
-  const r = state.results;
 
   const mainPrice = state.manualPrice || n1.decisionMatrix[0].clientPrice;
   const individualTotal = n1.individualTotal;
@@ -1857,8 +1751,8 @@ function renderPackageStep2(state) {
                         ${row.isRecommended ? '<span class="ml-1 text-[10px] text-green-500">★</span>' : ''}
                       </td>
                       <td class="p-3 text-right font-bold text-white">${formatCurrency(row.clientPrice)}</td>
-                      <td class="p-3 text-right text-red-400">${row.discount > 0 ? `-${row.margin}%` : '-'}</td>
-                      <td class="p-3 text-right font-bold text-${row.marginColor}-400">${formatCurrency(row.netProfit)}</td>
+                      <td class="p-3 text-right text-red-400">${row.discount > 0 ? `-${row.discount}%` : '-'}</td>
+                      <td class="p-3 text-right font-bold text-${row.marginColor}-400">${formatCurrency(row.netProfit)}<span class="block text-[9px] font-normal opacity-75">${row.margin}%</span></td>
                     </tr>
                   `).join('')}
                 </tbody>
@@ -1870,11 +1764,18 @@ function renderPackageStep2(state) {
             <h3 class="text-xs font-bold text-zinc-400 uppercase mb-3">🚚 Logística Unificada</h3>
             <label class="block text-[10px] font-mono text-zinc-500 mb-2 uppercase">Envío (1 solo cobro)</label>
             <select value="${state.logistics.shipping}" onchange="updatePackageLogisticsN1('shipping', this.value)" class="w-full bg-zinc-950 border border-zinc-800 p-3 text-white font-mono text-xs uppercase outline-none mb-4">
-              ${SHIPPING_OPTIONS.map(s => `<option value="${s.id}" ${state.logistics.shipping === s.id ? 'selected' : ''}>${s.name} - ${s.cost === 0 ? 'GRATIS' : formatCurrency(s.cost)}</option>`).join('')}
+              ${SHIPPING_OPTIONS.map(s => `<option value="${s.id}" ${state.logistics.shipping === s.id ? 'selected' : ''}>${s.name} - ${s.id === 'urgente' ? 'PERSONALIZADO' : (s.cost === 0 ? 'GRATIS' : formatCurrency(s.cost))}</option>`).join('')}
             </select>
+            ${state.logistics.shipping === 'urgente' ? `
+              <div class="mb-4">
+                <label class="block text-[10px] text-cyan-400 mb-1 font-mono uppercase">Costo Envío Urgente</label>
+                <input type="number" value="${state.logistics.shippingCustom || ''}" onchange="updatePackageLogisticsN1('shippingCustom', parseFloat(this.value) || 0)" placeholder="0" class="w-full bg-zinc-950 border border-zinc-700 p-2 text-white font-mono text-xs" />
+              </div>
+            ` : ''}
             <label class="block text-[10px] font-mono text-zinc-500 mb-2 uppercase">Empaque (x${n1.productCount})</label>
             <select value="${state.logistics.packagingSize}" onchange="updatePackageLogisticsN1('packagingSize', this.value)" class="w-full bg-zinc-950 border border-zinc-800 p-3 text-white font-mono text-xs uppercase outline-none">
-              ${PACKAGING.map(p => `<option value="${p.id}" ${state.logistics.packagingSize === p.id ? 'selected' : ''}>${p.name}${p.cost > 0 ? ' - ' + formatCurrency(p.cost) : ''}</option>`).join('')}
+              <option value="real" ${state.logistics.packagingSize === 'real' ? 'selected' : ''}>📦 REAL DE CADA COTIZACIÓN</option>
+              ${PACKAGING.filter(p => p.id !== 'deluxe').map(p => `<option value="${p.id}" ${state.logistics.packagingSize === p.id ? 'selected' : ''}>${p.name}${p.cost > 0 ? ' - ' + formatCurrency(p.cost) : ''}</option>`).join('')}
               <option value="deluxe" ${state.logistics.packagingSize === 'deluxe' ? 'selected' : ''}>🎁 DELUXE (PERSONALIZADO)</option>
             </select>
             ${state.logistics.packagingSize === 'deluxe' ? `
@@ -1888,7 +1789,7 @@ function renderPackageStep2(state) {
           <div class="bg-zinc-900 border border-zinc-800 p-5">
             <h3 class="text-xs font-bold text-white mb-3 uppercase flex items-center gap-2">${Icons.Edit(14)} Precio Manual</h3>
             <input type="text" inputmode="decimal" value="${state.manualPrice || ''}" oninput="debouncedManualPackagePrice(this.value)" onblur="handleManualPackagePriceBlur(this.value)" placeholder="Sobreescribir precio..." class="w-full bg-zinc-950 border border-zinc-700 p-3 text-lg font-bold text-purple-400 focus:outline-none focus:border-purple-500" />
-            ${state.manualPrice ? `<div class="mt-2 text-[10px] text-zinc-500 font-mono text-right">Ganancia Real: <span class="text-white">${formatCurrency(state.manualPrice - n1.productionCosts - n1.realLogisticsCost)}</span></div>` : ''}
+            ${state.manualPrice ? `<div class="mt-2 text-[10px] text-zinc-500 font-mono text-right">Ganancia Real: <span class="text-white">${formatCurrency(state.manualPrice - Math.round(state.manualPrice * (n1.wompiRate || 0)) - n1.productionCosts - n1.realLogisticsCost)}</span></div>` : ''}
           </div>
           
         </div>
@@ -2005,11 +1906,10 @@ window.expandSelectedQuotes = (state) => {
   return expanded;
 };
 
-window.goToPackageStep2 = () => { window.packageState.step = 2; window.packageState.results = null; window.packageState.n1Results = null; renderPackage(); };
-window.backToPackageStep1 = () => { window.packageState.step = 1; window.packageState.n1Results = null; window.packageState.results = null; renderPackage(); };
-window.calculatePackageResults = () => { const state = window.packageState; const selectedQuoteObjects = expandSelectedQuotes(state); const results = window.Calculations.calculatePackage(selectedQuoteObjects.map(q => ({ quote: q })), state.logistics, state.profitMargin); state.results = results; };
-window.updatePackageLogisticsN1 = (key, value) => { window.packageState.logistics[key] = value; window.packageState.results = null; window.packageState.n1Results = null; renderPackage(); };
-window.updateDeluxePackagingCost = (value) => { window.packageState.logistics.deluxePackagingCost = value ? parseFloat(value) : 0; window.packageState.results = null; window.packageState.n1Results = null; renderPackage(); };
+window.goToPackageStep2 = () => { window.packageState.step = 2; window.packageState.n1Results = null; renderPackage(); };
+window.backToPackageStep1 = () => { window.packageState.step = 1; window.packageState.n1Results = null; renderPackage(); };
+window.updatePackageLogisticsN1 = (key, value) => { window.packageState.logistics[key] = value; window.packageState.n1Results = null; renderPackage(); };
+window.updateDeluxePackagingCost = (value) => { window.packageState.logistics.deluxePackagingCost = value ? parseFloat(value) : 0; window.packageState.n1Results = null; renderPackage(); };
 window.updateManualPackagePrice = (value) => { window.packageState.manualPrice = value ? parseFloat(value) : null; renderPackage(); };
 
 let packagePriceTimer = null;
@@ -2019,7 +1919,7 @@ window.renderPackage = () => { document.getElementById('root').innerHTML = Packa
 
 window.savePackageToDatabase = async () => {
   const state = window.packageState;
-  const r = state.n1Results || state.results;
+  const r = state.n1Results;
   if (!r) return showNotification("Error en cálculo matemático", "error");
 
   const selectedQuoteObjects = expandSelectedQuotes(state);
@@ -2178,6 +2078,7 @@ window.savePackageToDatabase = async () => {
       document.getElementById('bundleForgeModal').remove();
       showNotification("¡Bundle Inyectado en su Sección Exitosamente!", "success", 3000);
       delete window.packageState;
+      delete window.historyState;
       navigateTo('home');
     } catch (e) {
       document.getElementById('bundleForgeModal').remove();
@@ -2191,8 +2092,7 @@ window.savePackageToDatabase = async () => {
 // ============================================
 function History() {
   const Icons = getIcons();
-  const { formatCurrency, formatDateShort } = getFormatters();
-  if (!window.historyState) { window.historyState = { quotes: [], packages: [], loading: true, searchTerm: '', filter: 'all', page: 0, pageSize: 50, hasMore: true, loadingMore: false, searchResults: null }; loadHistoryData(); }
+  if (!window.historyState) { window.historyState = { quotes: [], packages: [], loading: true, searchTerm: '', filter: 'all', page: 0, pageSize: 50, hasMore: true, loadingMore: false }; loadHistoryData(); }
   const state = window.historyState;
 
   // Sync with parent header
@@ -2258,16 +2158,15 @@ function renderHistoryItems(state) {
     );
   }
 
-  // Sort by products.display_order (nulls last), then by created_at
+  // Sort by products.display_order (nulls last), then by created_at (más reciente primero)
   items.sort((a, b) => {
     const orderA = a.products?.display_order ?? 9999;
     const orderB = b.products?.display_order ?? 9999;
     if (orderA !== orderB) return orderA - orderB;
-    if (orderA < 9999) return new Date(b.created_at) - new Date(a.created_at);
-    return new Date(a.created_at) - new Date(b.created_at);
+    return new Date(b.created_at) - new Date(a.created_at);
   });
 
-  if (items.length === 0) return `<div class="text-center py-16"><div class="text-5xl mb-4 grayscale opacity-40">📭</div><p class="text-zinc-500 text-sm">${state.searchTerm ? 'Sin resultados para "' + state.searchTerm + '"' : 'No hay registros'}</p></div>`;
+  if (items.length === 0) return `<div class="text-center py-16"><div class="text-5xl mb-4 grayscale opacity-40">📭</div><p class="text-zinc-500 text-sm">${state.searchTerm ? 'Sin resultados para "' + escHtml(state.searchTerm) + '"' : 'No hay registros'}</p></div>`;
 
   return items.map(item => {
     const isQuote = item.type === 'quote';
@@ -2387,7 +2286,13 @@ function updateHistoryListDOM() {
   const filterButtons = listContainer.querySelector('.flex.gap-2.mb-4');
   if (!filterButtons) return renderHistory();
 
-  const itemsHtml = renderHistoryItems(window.historyState);
+  const state = window.historyState;
+  const loadMoreHtml = (!state.loading && state.hasMore && !state.searchTerm) ? `
+    <button onclick="loadMoreHistory()" class="w-full py-3 mt-4 bg-zinc-800 border border-zinc-700 text-zinc-400 text-xs font-bold uppercase tracking-widest hover:border-cyan-500 hover:text-cyan-400 transition-colors" ${state.loadingMore ? 'disabled' : ''}>
+      ${state.loadingMore ? 'CARGANDO...' : 'CARGAR MÁS'}
+    </button>
+  ` : '';
+  const itemsHtml = renderHistoryItems(state) + loadMoreHtml;
   let sibling = filterButtons.nextElementSibling;
   while (sibling) {
     const next = sibling.nextElementSibling;
@@ -2511,23 +2416,24 @@ window.closeDetailModal = () => {
 window.editQuoteFromHistory = (id) => {
   const quote = window.historyState.quotes.find(q => q.id === id);
   if (quote) {
+    const presetKey = quote.labor?.presetKey || null;
     // Map database fields to calculator state fields
     window.calculatorState = {
       step: 1,
       editingId: quote.id,
+      _activePreset: presetKey,
+      _step3Panel: presetKey ? 'presets' : 'manual',
       // Map DB field names to state field names
       config: quote.config || {},
       print: (() => {
         const loaded = quote.print_data || quote.print || {};
-        // Cotizaciones guardadas antes de los slots de color no traen colorSlots — sin esto,
-        // el render truena con "can't access property map, colorSlots is undefined".
         return {
           ...loaded,
           colorSlots: (loaded.colorSlots && loaded.colorSlots.length > 0) ? loaded.colorSlots : [{ materialId: null, grams: 0 }]
         };
       })(),
       labor: quote.labor || {},
-      logistics: { ...(quote.logistics || {}), isFreeShipping: quote.is_free_shipping || (quote.logistics || {}).isFreeShipping || false },
+      logistics: { ...(quote.logistics || {}), shipping: (quote.logistics?.shipping === 'nacional' ? 'local' : (quote.logistics?.shipping || 'pickup')), isFreeShipping: quote.is_free_shipping || (quote.logistics || {}).isFreeShipping || false },
       pricing: quote.pricing || {},
       results: quote.results || {},
       // Quote metadata
@@ -2572,7 +2478,8 @@ window.deletePackageFromHistory = (id) => {
 window.showSaveModal = async () => {
   const state = window.calculatorState;
   const { formatCurrency } = window.Formatters;
-  const Icons = window.Icons;
+  const { VARIANT_CONFIGS } = window.SICMA_CONSTANTS;
+  const variantCount = (VARIANT_CONFIGS || []).length;
 
   const modal = document.createElement('div');
   modal.id = 'saveModal';
@@ -2588,14 +2495,14 @@ window.showSaveModal = async () => {
         <div>
           <label class="block text-xs text-zinc-400 mb-2 uppercase">Nombre de la cotización *</label>
           <input type="text" id="quoteName" placeholder="ej: Figura Dragon Rojo" 
-                 value="${state.quote_name || state.meta?.quoteName || ''}"
+                 value="${escHtml(state.quote_name || state.meta?.quoteName || '')}"
                  class="w-full bg-zinc-800 border border-zinc-700 p-3 text-white focus:outline-none focus:border-cyan-500 text-sm" />
         </div>
         
         <div>
           <label class="block text-xs text-zinc-400 mb-2 uppercase">Cliente (opcional)</label>
           <input type="text" id="clientName" placeholder="ej: Juan Pérez" 
-                 value="${state.client_name || state.meta?.clientName || ''}"
+                 value="${escHtml(state.client_name || state.meta?.clientName || '')}"
                  class="w-full bg-zinc-800 border border-zinc-700 p-3 text-white focus:outline-none focus:border-cyan-500 text-sm" />
         </div>
         
@@ -2610,19 +2517,18 @@ window.showSaveModal = async () => {
         <div>
           <label class="block text-xs text-zinc-400 mb-2 uppercase">Notas (opcional)</label>
           <textarea id="notes" rows="2" placeholder="Notas adicionales..." 
-                    class="w-full bg-zinc-800 border border-zinc-700 p-3 text-white focus:outline-none focus:border-cyan-500 text-sm">${state.notes || state.meta?.notes || ''}</textarea>
+                    class="w-full bg-zinc-800 border border-zinc-700 p-3 text-white focus:outline-none focus:border-cyan-500 text-sm">${escHtml(state.notes || state.meta?.notes || '')}</textarea>
         </div>
         
-        ${!state.editingId ? `
-        <div class="flex items-center gap-3 p-3 bg-zinc-800/50 border border-zinc-700">
-          <input type="checkbox" id="generateVariants" checked class="w-4 h-4 accent-cyan-500" />
-          <label for="generateVariants" class="text-xs text-zinc-300">Generar 7 variantes automáticas (Envío + Empaque)</label>
-        </div>
-        ` : `
+        ${state.editingId ? `
         <div class="p-3 bg-yellow-500/10 border border-yellow-500/30 text-yellow-400 text-xs">
           ⚠️ Editando cotización existente - se sobrescribirá al guardar
         </div>
-        `}
+        ` : ''}
+        <div class="flex items-center gap-3 p-3 bg-zinc-800/50 border border-zinc-700">
+          <input type="checkbox" id="generateVariants" checked class="w-4 h-4 accent-cyan-500" />
+          <label for="generateVariants" class="text-xs text-zinc-300">${state.editingId ? 'Actualizar' : 'Generar'} ${variantCount} variantes automáticas (Envío + Empaque)</label>
+        </div>
       </div>
       
       <div id="saveError" class="hidden mx-4 mb-4 p-3 bg-red-500/10 border border-red-500/30 text-red-400 text-xs"></div>

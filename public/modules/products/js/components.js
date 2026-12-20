@@ -871,6 +871,7 @@ window.selectQuoteForImport = (quoteId) => {
     if (!q) return showNotification("No encontré esa cotización", "error");
     const results = q.results || {};
     const printData = q.print_data || q.print || {};
+    const labor = q.labor || {};
     const logistics = q.logistics || {};
     const s = window.createState.data;
     window.createState.linkedQuote = { id: q.id, quote_name: q.quote_name };
@@ -888,6 +889,10 @@ window.selectQuoteForImport = (quoteId) => {
     const totalGrams = colorSlots.reduce((acc, sl) => acc + (Number(sl.grams) || 0), 0);
     s.weight = totalGrams > 0 ? totalGrams.toFixed(2) : '';
     s.importedColorSlots = colorSlots; // se usa al enviar el producto, para poblar product_bom
+    // Imanes y NFC capturados en el Paso 3 de la calculadora (en unidades)
+    const magnets = (labor.magnets || []).filter(m => m.materialId && Number(m.qty) > 0);
+    const nfc = (labor.nfc || []).filter(n => n.materialId && Number(n.qty) > 0);
+    s.importedFunctionalItems = [...magnets, ...nfc];
     // Embalaje: asignar y resolver nombre
     if (logistics.packagingMaterialId) {
         s.packagingId = logistics.packagingMaterialId;

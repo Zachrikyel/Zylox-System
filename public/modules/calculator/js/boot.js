@@ -112,19 +112,7 @@ function renderModule() {
   }
 }
 
-document.addEventListener('DOMContentLoaded', async () => {
-  try {
-    // Intentar obtener usuario solo si el cliente existe
-    if (window.supabaseClient && window.supabaseClient.client) {
-      const { data: { session } } = await window.supabaseClient.client.auth.getSession();
-      if (session?.user) {
-        window.appState.user = session.user;
-      }
-    }
-  } catch (e) {
-    console.warn("Modo invitado/Offline", e);
-  }
-
+document.addEventListener('DOMContentLoaded', () => {
   renderModule();
   syncWithParentHeader();
 });

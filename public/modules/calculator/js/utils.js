@@ -8,13 +8,12 @@
 // Obtener el cliente de Supabase - PRIORIZA EL PARENT FRAME (Zylox Shell)
 const getSupabase = () => {
   // 1. Intentar desde el parent frame (herencia del shell principal)
-  if (window.parent && window.parent.supabaseClient) {
+  if (window.parent && window.parent !== window && window.parent.supabaseClient) {
     const parentClient = window.parent.supabaseClient;
-    // El parent puede exponer el cliente directamente o como {client: ...}
     if (typeof parentClient.from === 'function') return parentClient;
     if (parentClient.client && typeof parentClient.client.from === 'function') return parentClient.client;
   }
-  // 2. Fallback al cliente local (config.js)
+  // 2. Fallback al cliente local (standalone)
   if (window.supabaseClient) {
     if (typeof window.supabaseClient.from === 'function') return window.supabaseClient;
     if (window.supabaseClient.client && typeof window.supabaseClient.client.from === 'function') return window.supabaseClient.client;
@@ -33,10 +32,6 @@ const getConstants = () => window.SICMA_CONSTANTS;
 function formatCurrency(amount) {
   if (amount === null || amount === undefined || isNaN(amount)) return '0';
   return Math.round(amount).toLocaleString('es-CO');
-}
-
-function formatCurrencyWithSymbol(amount) {
-  return `$${formatCurrency(amount)}`;
 }
 
 function parseDecimalHours(hours) {
@@ -75,17 +70,6 @@ function formatHours(hours) {
   return `${h}h ${m}min`;
 }
 
-function formatDate(date) {
-  const d = new Date(date);
-  return d.toLocaleDateString('es-CO', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit'
-  });
-}
-
 function formatDateShort(date) {
   const d = new Date(date);
   return d.toLocaleDateString('es-CO', {
@@ -97,11 +81,9 @@ function formatDateShort(date) {
 
 window.Formatters = {
   formatCurrency,
-  formatCurrencyWithSymbol,
   parseDecimalHours,
   parseTimeInput,
   formatHours,
-  formatDate,
   formatDateShort
 };
 
@@ -109,23 +91,42 @@ window.Formatters = {
 // CALCULATIONS
 // ============================================
 
+// Helper único para escalas de 3 niveles (Max, Mid, Min) y multiplicadores (x2, x3, x4)
+function getTierValues(costConfig) {
+  return (typeof costConfig === 'object' && costConfig !== null)
+    ? costConfig
+    : { max: costConfig, mid: costConfig / 2, min: costConfig / 4 };
+}
+
+function getTieredCost(val, costConfig) {
+  const tiers = getTierValues(costConfig);
+  if (val === 'x2') return tiers.max * 2;
+  if (val === 'x3') return tiers.max * 3;
+  if (val === 'x4') return tiers.max * 4;
+  if (val === true || val === 'max') return tiers.max;
+  if (val === 'mid') return tiers.mid;
+  if (val === 'min') return tiers.min;
+  return 0;
+}
+
 function calculateQuote(params) {
   const { config, print, labor, logistics, pricing } = params;
-  const { PRINTERS, NOZZLES, MATERIALS, SHIPPING_OPTIONS, PACKAGING, PACKAGING_BAG, COMPLEXITY_LEVELS, GATEWAYS, SYSTEM_CONFIG } = getConstants();
+  const { PRINTERS, NOZZLES, MATERIALS, SHIPPING_OPTIONS, COMPLEXITY_LEVELS, GATEWAYS, SYSTEM_CONFIG } = getConstants();
 
-  const printer = PRINTERS.find(p => p.id === config.printer);
-  const material = MATERIALS.find(m => m.id === config.material);
-  const nozzle = NOZZLES.find(n => n.size === config.nozzle);
-  const shipping = SHIPPING_OPTIONS.find(s => s.id === logistics.shipping);
-  const complexityLevel = COMPLEXITY_LEVELS[labor.complexity];
-  const gateway = GATEWAYS.find(g => g.id === pricing.gateway);
+  const printer = PRINTERS.find(p => p.id === config.printer) || PRINTERS[0];
+  const material = MATERIALS.find(m => m.id === config.material) || MATERIALS[0];
+  const nozzle = NOZZLES.find(n => n.size === config.nozzle) || NOZZLES[1];
+  const shipping = SHIPPING_OPTIONS.find(s => s.id === logistics.shipping) || SHIPPING_OPTIONS.find(s => s.id === 'local') || SHIPPING_OPTIONS[0];
+  const complexityLevel = COMPLEXITY_LEVELS[labor.complexity] || COMPLEXITY_LEVELS.simple;
+  const gateway = GATEWAYS.find(g => g.id === pricing.gateway) || GATEWAYS[0];
 
   // Costo de envío real: 'urgente' usa el monto manual (Uber/mensajería del momento), el resto usa la tabla
-  const shippingCost = logistics.shipping === 'urgente' ? (logistics.shippingCustom || 0) : shipping.cost;
+  const shippingCost = logistics.shipping === 'urgente' ? (Number(logistics.shippingCustom) || 0) : shipping.cost;
 
-  // Tiempo de ocupación
-  const totalPrintHours = print.printHours;
-  const coolMinutes = print.coolMinutes || material.coolMinutes;
+  // Tiempo de ocupación (respeta 0 min cuando el usuario lo ingresa explícitamente)
+  const totalPrintHours = Number(print.printHours) || 0;
+  const hasExplicitCool = print.coolMinutes !== undefined && print.coolMinutes !== null && print.coolMinutes !== '';
+  const coolMinutes = hasExplicitCool ? Math.max(0, Number(print.coolMinutes) || 0) : material.coolMinutes;
   const plateMultiplier = print.isPiece === 'multi' ? (Number(print.plateCount) || 1) : 1;
   const totalCoolMinutes = coolMinutes * plateMultiplier;
   const totalCoolHours = totalCoolMinutes / 60;
@@ -153,17 +154,6 @@ function calculateQuote(params) {
   const step12Base = costMaterial + costEnergy + costWear;
   const failureRiskPremium = step12Base * effectiveFailureRisk;
 
-  // Helper para opciones de 3 niveles (Max, Mid, Min) — acepta número o { max, mid, min }
-  const getTieredCost = (val, costConfig) => {
-    const tiers = (typeof costConfig === 'object' && costConfig !== null)
-      ? costConfig
-      : { max: costConfig, mid: costConfig / 2, min: costConfig / 4 };
-    if (val === true || val === 'max') return tiers.max;
-    if (val === 'mid') return tiers.mid;
-    if (val === 'min') return tiers.min;
-    return 0;
-  };
-
   let costSupplies = 0;
   costSupplies += getTieredCost(labor.primerToggle, SYSTEM_CONFIG.PRIMER_COST);
   costSupplies += getTieredCost(labor.lacquerToggle, SYSTEM_CONFIG.LACQUER_COST);
@@ -188,7 +178,6 @@ function calculateQuote(params) {
   const operatorHours = complexityLevel.operatorMinutes / 60;
   const totalLaborHours = postProcessHours + operatorHours;
   let costLabor = totalLaborHours * SYSTEM_CONFIG.HOURLY_LABOR_RATE;
-  costLabor += complexityLevel.suppliesCost; // queda en 0 en todos los niveles, ver config.js
   if (config.amsMode) {
     costLabor *= (1 + SYSTEM_CONFIG.AMS_ADDITIONAL_RISK);
   }
@@ -212,9 +201,10 @@ function calculateQuote(params) {
   const reposicionOtros = packagingCost; // envío queda aparte, es pass-through (ver logisticsCosts)
   const logisticsCosts = shippingCost + packagingCost;
 
-  // Costo base
-  const baseCostPrelim = materiaPrima + hardCosts + softCosts + logisticsCosts;
-  const marginDecimal = pricing.profitMargin / 100;
+  // Costo base (incluye prima de riesgo para que la cubra el precio de venta y no se reste de la ganancia)
+  const baseCostPrelim = materiaPrima + hardCosts + softCosts + failureRiskPremium + logisticsCosts;
+  const safeMargin = Math.min(95, Math.max(0, Number(pricing.profitMargin) || 0));
+  const marginDecimal = safeMargin / 100;
 
   // Cargo Adicional (imanes/llaveros) — informativo: ya está incluido dentro de materiaPrima/costSupplies arriba,
   // esta variable NO se vuelve a sumar, solo sirve para mostrar el desglose en el resumen.
@@ -325,29 +315,44 @@ function calculateQuote(params) {
   };
 }
 
+// Costo total de producción de una cotización (sin logística: materia prima + energía + desgaste + mano de obra + prima de riesgo)
+function getQuoteProductionCost(results) {
+  if (!results) return 0;
+  const materiaPrima = results.materiaPrima !== undefined
+    ? results.materiaPrima
+    : ((results.breakdown?.material || 0) + (results.breakdown?.supplies || 0));
+  const failureRisk = results.breakdown?.failureRiskPremium || 0;
+  const operativo = results.costOperativo !== undefined
+    ? results.costOperativo
+    : ((results.hardCosts || 0) + (results.softCosts || 0) + failureRisk);
+  return materiaPrima + operativo;
+}
+
 function recalculateVariant(originalResults, newShipping, newPackaging, profitMargin, additionalsToggle, customCharge) {
   const { SHIPPING_OPTIONS, PACKAGING, SYSTEM_CONFIG } = getConstants();
-  const shipping = SHIPPING_OPTIONS.find(s => s.id === newShipping);
-  const packaging = PACKAGING.find(p => p.id === newPackaging);
+  const shipping = SHIPPING_OPTIONS.find(s => s.id === newShipping) || SHIPPING_OPTIONS.find(s => s.id === 'local') || SHIPPING_OPTIONS[0];
+  const packaging = PACKAGING.find(p => p.id === newPackaging) || PACKAGING[0];
 
-  const productionCosts = originalResults.hardCosts + originalResults.softCosts;
-  const newLogisticsCosts = shipping.cost + packaging.cost;
-  const baseCostPrelim = productionCosts + newLogisticsCosts;
+  const productionCosts = getQuoteProductionCost(originalResults);
+  const packagingExtras = originalResults.breakdown?.packagingExtras || 0;
+  const newLogisticsCosts = shipping.cost + packaging.cost + packagingExtras;
 
-  const marginDecimal = profitMargin / 100;
+  const safeMargin = Math.min(95, Math.max(0, Number(profitMargin) || 0));
+  const marginDecimal = safeMargin / 100;
 
+  // Solo sumar extrasCost si es una cotización muy antigua que no traía materiaPrima ni supplies
   let extrasCost = 0;
-  if (additionalsToggle) {
+  if (additionalsToggle && originalResults.materiaPrima === undefined && !originalResults.breakdown?.supplies) {
     extrasCost = SYSTEM_CONFIG.EXTRAS_FLAT_COST;
   }
-  const newBaseCost = baseCostPrelim + extrasCost;
+  const newBaseCost = productionCosts + newLogisticsCosts + extrasCost;
   const newSellPrice = newBaseCost / (1 - marginDecimal);
 
   const wompiRate = SYSTEM_CONFIG.WOMPI_RATE * (1 + SYSTEM_CONFIG.WOMPI_IVA);
   const finalPrice = Math.ceil((newSellPrice / (1 - wompiRate)) / 100) * 100;
   const feeEstimate = finalPrice - newSellPrice;
-  const netProfit = newSellPrice - newBaseCost;
   const totalToCharge = finalPrice + (customCharge || 0);
+  const netProfit = totalToCharge - newBaseCost - feeEstimate;
 
   return {
     finalPrice,
@@ -356,57 +361,6 @@ function recalculateVariant(originalResults, newShipping, newPackaging, profitMa
     feeEstimate,
     extrasCost,
     totalToCharge
-  };
-}
-
-function calculatePackage(quotes, packageLogistics, profitMargin) {
-  let totalHardCosts = 0;
-  let totalSoftCosts = 0;
-  let individualTotal = 0;
-
-  quotes.forEach(item => {
-    const quote = item.quote;
-    totalHardCosts += quote.results.hardCosts;
-    totalSoftCosts += quote.results.softCosts;
-
-    if (item.variant) {
-      individualTotal += item.variant.final_price;
-    } else {
-      individualTotal += quote.results.finalPrice;
-    }
-  });
-
-  const totalProductionCosts = totalHardCosts + totalSoftCosts;
-
-  const shipping = SHIPPING_OPTIONS.find(s => s.id === packageLogistics.shipping);
-  const packaging = PACKAGING.find(p => p.id === packageLogistics.packagingSize);
-  const logisticsCosts = shipping.cost + packaging.cost;
-  const baseCost = totalProductionCosts + logisticsCosts;
-
-  const marginDecimal = profitMargin / 100;
-  const sellPrice = baseCost / (1 - marginDecimal);
-
-  const wompiRate = SYSTEM_CONFIG.WOMPI_RATE * (1 + SYSTEM_CONFIG.WOMPI_IVA);
-  const finalPrice = Math.ceil((sellPrice / (1 - wompiRate)) / 100) * 100;
-  const feeEstimate = finalPrice - sellPrice;
-  const netProfit = sellPrice - baseCost;
-
-  const suggestions = {
-    option_10: calculatePackagePriceOption(baseCost, 10),
-    option_15: calculatePackagePriceOption(baseCost, 15),
-    option_20: calculatePackagePriceOption(baseCost, 20)
-  };
-
-  return {
-    individualTotal,
-    totalProductionCosts,
-    logisticsCosts,
-    baseCost,
-    finalPrice,
-    profitMargin,
-    netProfit,
-    feeEstimate,
-    pricingSuggestions: suggestions
   };
 }
 
@@ -463,22 +417,27 @@ function calculatePackageN1(selectedQuotes, packageLogistics) {
     baseIncome += getSalePrice(sortedQuotes[i]) - baseShippingDeduction;
   }
 
-  // === COSTOS DE PRODUCCIÓN ===
+  // === COSTOS DE PRODUCCIÓN (Materia Prima + Energía + Desgaste + Mano de Obra + Prima de Riesgo) ===
   const productionCosts = selectedQuotes.reduce((sum, q) =>
-    sum + q.results.hardCosts + q.results.softCosts, 0
+    sum + getQuoteProductionCost(q.results), 0
   );
 
   // === LOGÍSTICA REAL ===
   // 1 envío + N empaques (NO consolidado)
-  const shipping = SHIPPING_OPTIONS.find(s => s.id === packageLogistics.shipping);
-  const shippingCost = shipping ? shipping.cost : 0;
+  const shipping = SHIPPING_OPTIONS.find(s => s.id === packageLogistics.shipping) || SHIPPING_OPTIONS.find(s => s.id === 'local') || SHIPPING_OPTIONS[0];
+  const shippingCost = packageLogistics.shipping === 'urgente'
+    ? (Number(packageLogistics.shippingCustom) || 0)
+    : (shipping ? shipping.cost : 0);
 
-  // Cada producto tiene su propio empaque
+  // Cada producto tiene su propio empaque: por defecto ('real') usa el empaque+embalaje real de cada cotización
   let totalPackagingCost = 0;
-  selectedQuotes.forEach((q, index) => {
-    const pkgSize = q.packagingSize || packageLogistics.packagingSize;
-    if (pkgSize === 'deluxe') {
-      totalPackagingCost += packageLogistics.deluxePackagingCost || 0;
+  selectedQuotes.forEach((q) => {
+    const pkgSize = q.packagingSize || packageLogistics.packagingSize || 'real';
+    if (pkgSize === 'real') {
+      const realPkg = q.results?.reposicionOtros ?? q.results?.breakdown?.packaging;
+      totalPackagingCost += (realPkg !== undefined && realPkg > 0) ? realPkg : 4000;
+    } else if (pkgSize === 'deluxe') {
+      totalPackagingCost += Number(packageLogistics.deluxePackagingCost) || 0;
     } else {
       const pkg = PACKAGING.find(p => p.id === pkgSize);
       totalPackagingCost += pkg ? pkg.cost : 0;
@@ -492,9 +451,9 @@ function calculatePackageN1(selectedQuotes, packageLogistics) {
 
   const decisionMatrix = discounts.map(discount => {
     const discountedIncome = baseIncome * (1 - discount / 100);
+    // getSalePrice ya trae Wompi incluido (sale_price o finalPrice); NO dividir de nuevo por (1 - wompiRate)
     // Redondear a múltiplos de 5000 para precios comerciales (ej: 134.800 → 135.000)
-    const rawClientPrice = discountedIncome / (1 - wompiRate);
-    const clientPrice = Math.ceil(rawClientPrice / 5000) * 5000;
+    const clientPrice = Math.ceil(discountedIncome / 5000) * 5000;
     const wompiCommission = Math.round(clientPrice * wompiRate);
     const netProfit = clientPrice - productionCosts - wompiCommission - realLogisticsCost;
     const margin = clientPrice > 0 ? (netProfit / clientPrice * 100) : 0;
@@ -524,6 +483,7 @@ function calculatePackageN1(selectedQuotes, packageLogistics) {
     individualTotal,
     productionCosts,
     realLogisticsCost,
+    wompiRate,
     shippingCost,
     totalPackagingCost,
     baseShippingDeduction,
@@ -547,27 +507,13 @@ function calculatePackageN1(selectedQuotes, packageLogistics) {
   };
 }
 
-function calculatePackagePriceOption(baseCost, margin) {
-  const { SYSTEM_CONFIG } = getConstants();
-  const marginDecimal = margin / 100;
-  const sellPrice = baseCost / (1 - marginDecimal);
-  const wompiRate = SYSTEM_CONFIG.WOMPI_RATE * (1 + SYSTEM_CONFIG.WOMPI_IVA);
-  const finalPrice = Math.ceil((sellPrice / (1 - wompiRate)) / 100) * 100;
-  const netProfit = sellPrice - baseCost;
-
-  return {
-    price: finalPrice,
-    profit: netProfit,
-    margin: margin
-  };
-}
-
 window.Calculations = {
+  getTierValues,
+  getTieredCost,
+  getQuoteProductionCost,
   calculateQuote,
   recalculateVariant,
-  calculatePackage,
-  calculatePackageN1,
-  calculatePackagePriceOption
+  calculatePackageN1
 };
 
 // ============================================
@@ -678,6 +624,13 @@ async function generateVariantsForQuote(quote) {
   try {
     const supabase = getSupabase();
     const { VARIANT_CONFIGS } = getConstants();
+
+    // Limpiar variantes anteriores si se está actualizando una cotización existente
+    await supabase
+      .from('sicma_quote_variants')
+      .delete()
+      .eq('quote_id', quote.id);
+
     const variants = VARIANT_CONFIGS.map(config => {
       const recalculated = recalculateVariant(
         quote.results,
@@ -765,28 +718,6 @@ async function getQuotes(limit = 50, offset = 0, filter = null) {
   }
 }
 
-async function getQuoteById(quoteId) {
-  try {
-    const supabase = getSupabase();
-    const { data, error } = await supabase
-      .from('sicma_quotes')
-      .select(`
-        *,
-        products:product_id (name, sku),
-        variants:sicma_quote_variants (*)
-      `)
-      .eq('id', quoteId)
-      .single();
-
-    if (error) throw error;
-    return data;
-
-  } catch (error) {
-    console.error('❌ Error obteniendo cotización:', error);
-    throw error;
-  }
-}
-
 async function searchQuotes(searchTerm) {
   try {
     const supabase = getSupabase();
@@ -835,46 +766,6 @@ async function deleteQuote(quoteId) {
 
   } catch (error) {
     console.error('❌ Error eliminando cotización:', error);
-    throw error;
-  }
-}
-
-async function savePackage(packageData) {
-  try {
-    const supabase = getSupabase();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) throw new Error('Usuario no autenticado');
-
-    const packageToInsert = {
-      package_name: packageData.packageName,
-      client_name: packageData.clientName || null,
-      quote_ids: packageData.quoteIds,
-      package_logistics: packageData.packageLogistics,
-      individual_total: packageData.individualTotal,
-      total_production_costs: packageData.totalProductionCosts,
-      logistics_costs: packageData.logisticsCosts,
-      base_cost: packageData.baseCost,
-      final_price: packageData.finalPrice,
-      profit_margin: packageData.profitMargin,
-      net_profit: packageData.netProfit,
-      pricing_suggestions: packageData.pricingSuggestions,
-      notes: packageData.notes || null,
-      created_by: user.id
-    };
-
-    const { data: pkg, error } = await supabase
-      .from('bundle_items')
-      .insert([packageToInsert])
-      .select()
-      .single();
-
-    if (error) throw error;
-
-    console.log('✅ Paquete guardado:', pkg.id);
-    return pkg;
-
-  } catch (error) {
-    console.error('❌ Error guardando paquete:', error);
     throw error;
   }
 }
@@ -950,14 +841,14 @@ async function getCategories() {
 async function countQuotes() {
   try {
     const supabase = getSupabase();
-    const { count, error } = await supabase
+    const { data, error } = await supabase
       .from('sicma_quotes')
-      .select('id', { count: 'exact', head: true })
+      .select('id, products:product_id (pack_type)')
       .not('quote_name', 'is', null)
       .not('results->finalPrice', 'is', null);
 
     if (error) throw error;
-    return count || 0;
+    return (data || []).filter(q => !q.products?.pack_type).length;
   } catch (error) {
     console.error('❌ Error contando cotizaciones:', error);
     return 0;
@@ -987,10 +878,8 @@ window.Storage = {
   saveQuote,
   generateVariantsForQuote,
   getQuotes,
-  getQuoteById,
   searchQuotes,
   deleteQuote,
-  savePackage,
   getPackages,
   deletePackage,
   saveBundleToCore,

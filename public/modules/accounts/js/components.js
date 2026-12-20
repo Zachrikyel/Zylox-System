@@ -181,10 +181,10 @@ const CuentasUI = {
 
             if (pErr) throw pErr;
 
-            // 2. Base recipes from sicma_quotes
+            // 2. Base recipes from sicma_quotes (incluye filamentos + imanes + NFC)
             const { data: quotes, error: qErr } = await supabase
                 .from('sicma_quotes')
-                .select('product_id, print_data')
+                .select('product_id, print_data, labor')
                 .not('product_id', 'is', null);
 
             if (qErr) throw qErr;
@@ -206,25 +206,31 @@ const CuentasUI = {
             const matStock = {};
             (mats || []).forEach(m => { matStock[m.id] = m.current_quantity || 0; });
 
-            // Construir recetas base (desde cotizaciones)
+            // Construir recetas base (desde cotizaciones: filamento + imanes + NFC)
             const baseRecipes = {};
             (quotes || []).forEach(q => {
-                const slots = q.print_data?.colorSlots || [];
-                const validSlots = slots.filter(s => s.materialId && s.grams > 0);
-                if (validSlots.length > 0) {
-                    baseRecipes[q.product_id] = validSlots.map(s => ({
-                        material_id: Number(s.materialId),
-                        quantity_required: Number(s.grams)
-                    }));
+                const slots = (q.print_data?.colorSlots || []).filter(s => s.materialId && Number(s.grams) > 0);
+                const magnets = (q.labor?.magnets || []).filter(m => m.materialId && Number(m.qty) > 0);
+                const nfc = (q.labor?.nfc || []).filter(n => n.materialId && Number(n.qty) > 0);
+                const combined = [
+                    ...slots.map(s => ({ material_id: Number(s.materialId), quantity_required: Number(s.grams) })),
+                    ...magnets.map(m => ({ material_id: Number(m.materialId), quantity_required: Number(m.qty) })),
+                    ...nfc.map(n => ({ material_id: Number(n.materialId), quantity_required: Number(n.qty) }))
+                ];
+                if (combined.length > 0) {
+                    baseRecipes[q.product_id] = combined;
                 }
             });
 
+            const quoteProductIds = new Set(Object.keys(baseRecipes).map(String));
             const extraRecipes = {};
             (boms || []).forEach(b => {
                 if (!b.product_color_id) {
-                    // Legacy base recipe (si no hay quote o es un producto viejo)
-                    if (!baseRecipes[b.product_id]) baseRecipes[b.product_id] = [];
-                    baseRecipes[b.product_id].push({ material_id: b.material_id, quantity_required: b.quantity_required });
+                    // Legacy base recipe: solo si este producto NO tiene ya receta cargada desde sicma_quotes (evita duplicar)
+                    if (!quoteProductIds.has(String(b.product_id))) {
+                        if (!baseRecipes[b.product_id]) baseRecipes[b.product_id] = [];
+                        baseRecipes[b.product_id].push({ material_id: b.material_id, quantity_required: b.quantity_required });
+                    }
                 } else {
                     // Extra materials por variante de color
                     if (!extraRecipes[b.product_id]) extraRecipes[b.product_id] = {};
