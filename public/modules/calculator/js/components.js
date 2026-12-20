@@ -345,9 +345,9 @@ function Calculator() {
       </div>
       ${allowMultipliers ? `
       <div class="grid grid-cols-3 gap-1 animate-fade-in">
-        <button onclick="update${catUpper}('${prop}', '${activeVal === 'x2' ? 'max' : 'x2'}')" class="py-1 rounded border text-[10px] font-semibold transition ${activeVal === 'x2' ? 'border-amber-500 bg-amber-500/20 text-amber-400' : 'border-zinc-700 text-zinc-500'}">x2<br>$${formatCurrency(tiers.max * 2)}</button>
-        <button onclick="update${catUpper}('${prop}', '${activeVal === 'x3' ? 'max' : 'x3'}')" class="py-1 rounded border text-[10px] font-semibold transition ${activeVal === 'x3' ? 'border-amber-500 bg-amber-500/20 text-amber-400' : 'border-zinc-700 text-zinc-500'}">x3<br>$${formatCurrency(tiers.max * 3)}</button>
         <button onclick="update${catUpper}('${prop}', '${activeVal === 'x4' ? 'max' : 'x4'}')" class="py-1 rounded border text-[10px] font-semibold transition ${activeVal === 'x4' ? 'border-amber-500 bg-amber-500/20 text-amber-400' : 'border-zinc-700 text-zinc-500'}">x4<br>$${formatCurrency(tiers.max * 4)}</button>
+        <button onclick="update${catUpper}('${prop}', '${activeVal === 'x3' ? 'max' : 'x3'}')" class="py-1 rounded border text-[10px] font-semibold transition ${activeVal === 'x3' ? 'border-amber-500 bg-amber-500/20 text-amber-400' : 'border-zinc-700 text-zinc-500'}">x3<br>$${formatCurrency(tiers.max * 3)}</button>
+        <button onclick="update${catUpper}('${prop}', '${activeVal === 'x2' ? 'max' : 'x2'}')" class="py-1 rounded border text-[10px] font-semibold transition ${activeVal === 'x2' ? 'border-amber-500 bg-amber-500/20 text-amber-400' : 'border-zinc-700 text-zinc-500'}">x2<br>$${formatCurrency(tiers.max * 2)}</button>
       </div>
       ` : ''}
       ` : ''}
@@ -1435,14 +1435,18 @@ function Calculator() {
             <div class="flex justify-between text-base pt-1"><span class="text-white font-bold">Total a Cobrar</span><span class="font-mono text-white font-black">${formatCurrency(r.totalToCharge)}</span></div>
           </div>` : ''}
         </div>
-        <div class="grid grid-cols-2 gap-3 mb-5">
-          <div class="bg-gradient-to-br from-cyan-500/25 to-cyan-600/5 rounded-2xl border-2 border-cyan-500 p-4 flex flex-col items-center justify-center text-center shadow-lg shadow-cyan-500/10">
-            <span class="text-[11px] font-bold text-cyan-400 uppercase tracking-wide mb-2">💰 Ganancia Neta</span>
-            <span class="text-2xl font-black text-cyan-400 leading-tight">${formatCurrency(r.etiquetas.gananciaReal)}</span>
+        <div class="grid grid-cols-3 gap-2 mb-5">
+          <div class="bg-gradient-to-br from-cyan-500/25 to-cyan-600/5 rounded-2xl border-2 border-cyan-500 p-3 flex flex-col items-center justify-center text-center shadow-lg shadow-cyan-500/10">
+            <span class="text-[10px] font-bold text-cyan-400 uppercase tracking-wide mb-2">💰 Ganancia Neta</span>
+            <span class="text-lg font-black text-cyan-400 leading-tight">${formatCurrency(r.etiquetas.gananciaReal)}</span>
           </div>
-          <div class="bg-gradient-to-br from-orange-500/25 to-orange-600/5 rounded-2xl border-2 border-orange-500 p-4 flex flex-col items-center justify-center text-center shadow-lg shadow-orange-500/10">
-            <span class="text-[11px] font-bold text-orange-400 uppercase tracking-wide mb-2">🔥 No es Ganancia</span>
-            <span class="text-2xl font-black text-orange-400 leading-tight">${formatCurrency(r.totalToCharge - r.etiquetas.gananciaReal)}</span>
+          <div class="bg-gradient-to-br from-orange-500/25 to-orange-600/5 rounded-2xl border-2 border-orange-500 p-3 flex flex-col items-center justify-center text-center shadow-lg shadow-orange-500/10">
+            <span class="text-[10px] font-bold text-orange-400 uppercase tracking-wide mb-2">🔥 No es Ganancia</span>
+            <span class="text-lg font-black text-orange-400 leading-tight">${formatCurrency(r.totalToCharge - r.etiquetas.gananciaReal)}</span>
+          </div>
+          <div class="bg-gradient-to-br from-purple-500/25 to-purple-600/5 rounded-2xl border-2 border-purple-500 p-3 flex flex-col items-center justify-center text-center shadow-lg shadow-purple-500/10">
+            <span class="text-[10px] font-bold text-purple-400 uppercase tracking-wide mb-2">🏦 Fondo GWRLD</span>
+            <span class="text-lg font-black text-purple-400 leading-tight">${formatCurrency(r.fondoGwrl ?? ((r.materiaPrima || 0) + (r.reposicionOtros || 0)) * SYSTEM_CONFIG.GWRLD_FUND_RATE)}</span>
           </div>
         </div>
         <div class="bg-zinc-900 rounded-2xl border border-zinc-800 overflow-hidden mb-5">

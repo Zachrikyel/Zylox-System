@@ -201,6 +201,12 @@ function calculateQuote(params) {
   const reposicionOtros = packagingCost; // envío queda aparte, es pass-through (ver logisticsCosts)
   const logisticsCosts = shippingCost + packagingCost;
 
+  // Toda la materia prima: materia prima + empaque y embalaje.
+  // Deja por fuera el flete de envío y los costos operativos.
+  const materiaPrimaTotal = materiaPrima + reposicionOtros;
+  // Fondo GWRLD: 50% de toda la materia prima
+  const fondoGwrl = materiaPrimaTotal * SYSTEM_CONFIG.GWRLD_FUND_RATE;
+
   // Costo base (incluye prima de riesgo para que la cubra el precio de venta y no se reste de la ganancia)
   const baseCostPrelim = materiaPrima + hardCosts + softCosts + failureRiskPremium + logisticsCosts;
   const safeMargin = Math.min(95, Math.max(0, Number(pricing.profitMargin) || 0));
@@ -267,6 +273,8 @@ function calculateQuote(params) {
     totalCoolHours,
     totalOccupancyHours,
     materiaPrima,
+    materiaPrimaTotal,
+    fondoGwrl,
     reposicionOtros,
     costOperativo,
     presetKey: labor.presetKey || null,
