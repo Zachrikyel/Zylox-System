@@ -201,14 +201,13 @@ function calculateQuote(params) {
   const reposicionOtros = packagingCost; // envío queda aparte, es pass-through (ver logisticsCosts)
   const logisticsCosts = shippingCost + packagingCost;
 
-  // Toda la materia prima: materia prima + empaque y embalaje.
-  // Deja por fuera el flete de envío y los costos operativos.
-  const materiaPrimaTotal = materiaPrima + reposicionOtros;
-  // Fondo GWRLD: 50% de toda la materia prima
-  const fondoGwrl = materiaPrimaTotal * SYSTEM_CONFIG.GWRLD_FUND_RATE;
+  // Fondo GWRLD (+0.5x): aplica SOLO sobre (materia prima + empaque y embalaje),
+  // dejando por fuera flete de envío (shippingCost) y costos operativos (costOperativo).
+  const materiaPrimaMasEmpaque = materiaPrima + reposicionOtros;
+  const fondoGwrld = materiaPrimaMasEmpaque * SYSTEM_CONFIG.GWRLD_FUND_RATE;
 
-  // Costo base (incluye prima de riesgo para que la cubra el precio de venta y no se reste de la ganancia)
-  const baseCostPrelim = materiaPrima + hardCosts + softCosts + failureRiskPremium + logisticsCosts;
+  // Costo base (incluye prima de riesgo y el +0.5x del Fondo GWRLD para que los cubra el precio de venta)
+  const baseCostPrelim = materiaPrima + fondoGwrld + hardCosts + softCosts + failureRiskPremium + logisticsCosts;
   const safeMargin = Math.min(95, Math.max(0, Number(pricing.profitMargin) || 0));
   const marginDecimal = safeMargin / 100;
 
@@ -254,7 +253,8 @@ function calculateQuote(params) {
   const etiquetaPrecioACobrar = totalToCharge;
   const etiquetaMateriaPrima = materiaPrima;
   const etiquetaReposicionOtros = reposicionOtros + shippingCost; // empaque + envío (pass-through)
-  const etiquetaGananciaReal = totalToCharge - etiquetaMateriaPrima - etiquetaReposicionOtros - costOperativo - feeEstimate;
+  const etiquetaFondoGwrld = fondoGwrld;
+  const etiquetaGananciaReal = totalToCharge - etiquetaMateriaPrima - etiquetaReposicionOtros - etiquetaFondoGwrld - costOperativo - feeEstimate;
   const netProfit = etiquetaGananciaReal;
 
   return {
@@ -273,8 +273,8 @@ function calculateQuote(params) {
     totalCoolHours,
     totalOccupancyHours,
     materiaPrima,
-    materiaPrimaTotal,
-    fondoGwrl,
+    materiaPrimaMasEmpaque,
+    fondoGwrld,
     reposicionOtros,
     costOperativo,
     presetKey: labor.presetKey || null,
@@ -284,6 +284,7 @@ function calculateQuote(params) {
       precioACobrar: etiquetaPrecioACobrar,
       materiaPrima: etiquetaMateriaPrima,
       reposicionOtros: etiquetaReposicionOtros,
+      fondoGwrld: etiquetaFondoGwrld,
       gananciaReal: etiquetaGananciaReal
     },
     breakdown: {
@@ -291,6 +292,7 @@ function calculateQuote(params) {
       wear: costWear,
       material: costMaterial,
       failureRiskPremium,
+      fondoGwrld,
       supplies: costSupplies,
       suppliesDetail: {
         primer: getTieredCost(labor.primerToggle, SYSTEM_CONFIG.PRIMER_COST),
@@ -323,12 +325,17 @@ function calculateQuote(params) {
   };
 }
 
-// Costo total de producción de una cotización (sin logística: materia prima + energía + desgaste + mano de obra + prima de riesgo)
-function getQuoteProductionCost(results) {
+function getQuoteMateriaPrima(results) {
   if (!results) return 0;
-  const materiaPrima = results.materiaPrima !== undefined
+  return results.materiaPrima !== undefined
     ? results.materiaPrima
     : ((results.breakdown?.material || 0) + (results.breakdown?.supplies || 0));
+}
+
+// Costo total de producción de una cotización (sin logística ni Fondo GWRLD: materia prima + energía + desgaste + mano de obra + prima de riesgo)
+function getQuoteProductionCost(results) {
+  if (!results) return 0;
+  const materiaPrima = getQuoteMateriaPrima(results);
   const failureRisk = results.breakdown?.failureRiskPremium || 0;
   const operativo = results.costOperativo !== undefined
     ? results.costOperativo
@@ -341,9 +348,11 @@ function recalculateVariant(originalResults, newShipping, newPackaging, profitMa
   const shipping = SHIPPING_OPTIONS.find(s => s.id === newShipping) || SHIPPING_OPTIONS.find(s => s.id === 'local') || SHIPPING_OPTIONS[0];
   const packaging = PACKAGING.find(p => p.id === newPackaging) || PACKAGING[0];
 
+  const materiaPrima = getQuoteMateriaPrima(originalResults);
   const productionCosts = getQuoteProductionCost(originalResults);
   const packagingExtras = originalResults.breakdown?.packagingExtras || 0;
-  const newLogisticsCosts = shipping.cost + packaging.cost + packagingExtras;
+  const newPackagingTotal = packaging.cost + packagingExtras;
+  const newLogisticsCosts = shipping.cost + newPackagingTotal;
 
   const safeMargin = Math.min(95, Math.max(0, Number(profitMargin) || 0));
   const marginDecimal = safeMargin / 100;
@@ -353,7 +362,8 @@ function recalculateVariant(originalResults, newShipping, newPackaging, profitMa
   if (additionalsToggle && originalResults.materiaPrima === undefined && !originalResults.breakdown?.supplies) {
     extrasCost = SYSTEM_CONFIG.EXTRAS_FLAT_COST;
   }
-  const newBaseCost = productionCosts + newLogisticsCosts + extrasCost;
+  const fondoGwrld = (materiaPrima + extrasCost + newPackagingTotal) * SYSTEM_CONFIG.GWRLD_FUND_RATE;
+  const newBaseCost = productionCosts + newLogisticsCosts + extrasCost + fondoGwrld;
   const newSellPrice = newBaseCost / (1 - marginDecimal);
 
   const wompiRate = SYSTEM_CONFIG.WOMPI_RATE * (1 + SYSTEM_CONFIG.WOMPI_IVA);
@@ -365,6 +375,7 @@ function recalculateVariant(originalResults, newShipping, newPackaging, profitMa
   return {
     finalPrice,
     logisticsCosts: newLogisticsCosts,
+    fondoGwrld,
     netProfit,
     feeEstimate,
     extrasCost,
@@ -429,6 +440,9 @@ function calculatePackageN1(selectedQuotes, packageLogistics) {
   const productionCosts = selectedQuotes.reduce((sum, q) =>
     sum + getQuoteProductionCost(q.results), 0
   );
+  const totalMateriaPrima = selectedQuotes.reduce((sum, q) =>
+    sum + getQuoteMateriaPrima(q.results), 0
+  );
 
   // === LOGÍSTICA REAL ===
   // 1 envío + N empaques (NO consolidado)
@@ -453,6 +467,8 @@ function calculatePackageN1(selectedQuotes, packageLogistics) {
   });
 
   const realLogisticsCost = shippingCost + totalPackagingCost;
+  // Fondo GWRLD (+0.5x sobre materia prima + empaque y embalaje, sin flete ni costos operativos)
+  const fondoGwrld = (totalMateriaPrima + totalPackagingCost) * SYSTEM_CONFIG.GWRLD_FUND_RATE;
 
   // === MATRIZ DE DECISIÓN ESTRATÉGICA ===
   const wompiRate = SYSTEM_CONFIG.WOMPI_RATE * (1 + SYSTEM_CONFIG.WOMPI_IVA);
@@ -463,7 +479,7 @@ function calculatePackageN1(selectedQuotes, packageLogistics) {
     // Redondear a múltiplos de 5000 para precios comerciales (ej: 134.800 → 135.000)
     const clientPrice = Math.ceil(discountedIncome / 5000) * 5000;
     const wompiCommission = Math.round(clientPrice * wompiRate);
-    const netProfit = clientPrice - productionCosts - wompiCommission - realLogisticsCost;
+    const netProfit = clientPrice - productionCosts - fondoGwrld - wompiCommission - realLogisticsCost;
     const margin = clientPrice > 0 ? (netProfit / clientPrice * 100) : 0;
     const savings = baseIncome * (discount / 100);
 
@@ -490,6 +506,7 @@ function calculatePackageN1(selectedQuotes, packageLogistics) {
     baseIncome,
     individualTotal,
     productionCosts,
+    fondoGwrld,
     realLogisticsCost,
     wompiRate,
     shippingCost,
@@ -518,6 +535,7 @@ function calculatePackageN1(selectedQuotes, packageLogistics) {
 window.Calculations = {
   getTierValues,
   getTieredCost,
+  getQuoteMateriaPrima,
   getQuoteProductionCost,
   calculateQuote,
   recalculateVariant,

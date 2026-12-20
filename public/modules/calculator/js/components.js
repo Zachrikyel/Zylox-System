@@ -324,6 +324,7 @@ function Calculator() {
     const val = state[category][prop];
     const isActive = val !== false && val !== 'none';
     const activeVal = val === true ? 'max' : val;
+    const hasMultiplierActive = ['x2', 'x3', 'x4'].includes(activeVal);
     const catUpper = category.charAt(0).toUpperCase() + category.slice(1);
     const tiers = getTierValues(costConfig);
     state._multipliersOpen = state._multipliersOpen || {};
@@ -334,7 +335,7 @@ function Calculator() {
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-1.5">
           <span class="text-xs font-semibold">${label}</span>
-          ${allowMultipliers && ['x2', 'x3', 'x4'].includes(activeVal) ? `<span class="text-[10px] font-mono font-bold px-1.5 py-0.5 bg-amber-500/20 border border-amber-500/40 text-amber-400">${activeVal}</span>` : ''}
+          ${allowMultipliers && hasMultiplierActive ? `<span class="text-[10px] font-mono font-bold px-1.5 py-0.5 bg-amber-500/20 border border-amber-500/40 text-amber-400">${activeVal}</span>` : ''}
         </div>
         <button onclick="update${catUpper}('${prop}', '${isActive ? 'none' : 'max'}')" class="w-11 h-6 rounded-full transition relative shrink-0 ${isActive ? 'bg-purple-500' : 'bg-zinc-700'}">
           <div class="absolute top-1 left-1 w-4 h-4 bg-white rounded-full transition ${isActive ? 'translate-x-5' : ''}"></div>
@@ -347,8 +348,8 @@ function Calculator() {
         <button onclick="update${catUpper}('${prop}', 'min')" class="py-1 rounded border text-[10px] font-semibold transition ${activeVal === 'min' ? 'border-cyan-500 bg-cyan-500/20 text-cyan-400' : 'border-zinc-700 text-zinc-500'}">$<br>$${formatCurrency(tiers.min)}</button>
       </div>
       ${allowMultipliers ? `
-      <button onclick="toggleMultipliers('${category}', '${prop}')" class="text-[10px] font-mono font-semibold text-zinc-500 hover:text-amber-400 transition flex items-center justify-between w-full">
-        <span>${isMultiOpen ? '▴ Ocultar multiplicadores' : '▾ Más niveles (x2/x3/x4)'}</span>
+      <button onclick="toggleMultipliers('${category}', '${prop}')" class="text-[10px] font-mono font-semibold ${hasMultiplierActive ? 'text-amber-400' : 'text-zinc-500'} hover:text-amber-400 transition flex items-center justify-between w-full pt-0.5">
+        <span>${isMultiOpen ? '▴ Ocultar multiplicadores' : `▾ Multiplicadores (x4 / x3 / x2)${hasMultiplierActive ? ` · ${activeVal}` : ''}`}</span>
       </button>
       ${isMultiOpen ? `
       <div class="grid grid-cols-3 gap-1 animate-fade-in">
@@ -382,20 +383,22 @@ function Calculator() {
     renderCalculatorWithScroll();
   };
   window.updatePrint = (key, value) => { state.print[key] = value; renderCalculatorWithScroll(); };
-  window.updateLabor = (key, value) => {
-    clearPresetFlags();
-    state.labor[key] = value;
-    if (key === 'complexity') {
-      const margin = COMPLEXITY_LEVELS[value]?.margin;
-      if (margin) state.pricing.profitMargin = margin;
-    }
-    renderCalculatorWithScroll();
-  };
-
   window.toggleMultipliers = (category, prop) => {
     state._multipliersOpen = state._multipliersOpen || {};
     const key = `${category}_${prop}`;
     state._multipliersOpen[key] = !state._multipliersOpen[key];
+    renderCalculatorWithScroll();
+  };
+  window.updateLabor = (key, value) => {
+    clearPresetFlags();
+    state.labor[key] = value;
+    if ((value === 'none' || value === false) && state._multipliersOpen) {
+      state._multipliersOpen[`labor_${key}`] = false;
+    }
+    if (key === 'complexity') {
+      const nextMargin = COMPLEXITY_LEVELS[value]?.margin;
+      if (nextMargin !== undefined) state.pricing.profitMargin = nextMargin;
+    }
     renderCalculatorWithScroll();
   };
   window.updateLogistics = (key, value) => { state.logistics[key] = value; renderCalculatorWithScroll(); };
@@ -1126,7 +1129,7 @@ function Calculator() {
       state.labor.superglueToggle = preset.superglueToggle;
       // Margen según complejidad
       const presetMargin = COMPLEXITY_LEVELS[preset.complexity]?.margin;
-      if (presetMargin) state.pricing.profitMargin = presetMargin;
+      if (presetMargin !== undefined) state.pricing.profitMargin = presetMargin;
       // Logística (step 4)
       state.logistics.shipping = preset.shipping;
       state.logistics.packagingType = preset.packagingType;
@@ -1219,7 +1222,7 @@ function Calculator() {
             const isActive = state._activePreset === key;
             const c = presetColors[preset.color];
             const complexityLabel = COMPLEXITY_LEVELS[preset.complexity]?.name || preset.complexity;
-            const presetMargin = COMPLEXITY_LEVELS[preset.complexity]?.margin || 30;
+            const presetMargin = COMPLEXITY_LEVELS[preset.complexity]?.margin ?? SYSTEM_CONFIG.DEFAULT_MARGIN;
 
             const suppliesItems = [
               preset.primerToggle && { label: 'Primer', cost: getPresetTierCost(preset.primerToggle, SYSTEM_CONFIG.PRIMER_COST) },
@@ -1340,7 +1343,7 @@ function Calculator() {
         <!-- MANUAL PANEL -->
         <div class="bg-zinc-900 rounded-2xl p-5 border border-zinc-800">
           <label class="block text-sm text-zinc-400 mb-4">Nivel de Complejidad</label>
-          <div class="space-y-3">${Object.entries(COMPLEXITY_LEVELS).map(([key, level]) => { const isSelected = state.labor.complexity === key; const laborOnlyCost = (((level.postProcessMinutes + level.operatorMinutes) / 60) * SYSTEM_CONFIG.HOURLY_LABOR_RATE * (state.config.amsMode ? (1 + SYSTEM_CONFIG.AMS_ADDITIONAL_RISK) : 1)).toFixed(0); return `<button onclick="updateLabor('complexity', '${key}')" class="w-full p-4 rounded-xl border-2 transition text-left flex items-center justify-between ${isSelected ? 'border-cyan-500 bg-cyan-500/10' : 'border-zinc-700 bg-zinc-800'}"><div><span class="text-lg font-bold text-white block">${level.name}</span><span class="text-[11px] font-mono text-zinc-500">Riesgo impresión: +${Math.round(level.failureRisk * 100)}%</span></div><span class="text-sm text-cyan-400 font-mono">$${formatCurrency(laborOnlyCost)}</span></button>`; }).join('')}</div>
+          <div class="space-y-3">${Object.entries(COMPLEXITY_LEVELS).map(([key, level]) => { const isSelected = state.labor.complexity === key; const totalMins = level.postProcessMinutes + level.operatorMinutes; const laborOnlyCost = ((totalMins / 60) * SYSTEM_CONFIG.HOURLY_LABOR_RATE * (state.config.amsMode ? (1 + SYSTEM_CONFIG.AMS_ADDITIONAL_RISK) : 1)).toFixed(0); return `<button onclick="updateLabor('complexity', '${key}')" class="w-full p-4 rounded-xl border-2 transition text-left flex items-center justify-between ${isSelected ? 'border-cyan-500 bg-cyan-500/10' : 'border-zinc-700 bg-zinc-800'}"><div><span class="text-lg font-bold text-white block">${level.name}</span><span class="text-[11px] font-mono text-zinc-500">${totalMins} min · Riesgo: +${Math.round(level.failureRisk * 100)}% · Margen: ${level.margin}%</span></div><span class="text-sm text-cyan-400 font-mono">$${formatCurrency(laborOnlyCost)}</span></button>`; }).join('')}</div>
           ${state.config.amsMode ? `<div class="mt-4 p-3 bg-cyan-500/10 border border-cyan-500/30 rounded-lg text-xs text-cyan-400">✓ Modo AMS activo: +2% adicional aplicado automáticamente</div>` : ''}
         </div>
         <div class="bg-zinc-900 rounded-2xl p-5 border border-zinc-800">
@@ -1437,6 +1440,8 @@ function Calculator() {
 
   else if (state.step === 6 && state.results) {
     const r = state.results;
+    const fondoGwrldVal = r.etiquetas?.fondoGwrld ?? r.fondoGwrld ?? (((r.materiaPrima || 0) + (r.reposicionOtros || 0)) * SYSTEM_CONFIG.GWRLD_FUND_RATE);
+    const noEsGananciaVal = r.totalToCharge - r.etiquetas.gananciaReal - fondoGwrldVal;
     content = `
       <div class="space-y-5 animate-fade-in">
         <div class="text-center mb-8 bg-gradient-to-br from-zinc-900 via-purple-950/20 to-zinc-800 rounded-3xl p-8 border border-purple-500/30 shadow-2xl shadow-purple-500/5">
@@ -1456,11 +1461,11 @@ function Calculator() {
           </div>
           <div class="bg-gradient-to-br from-orange-500/25 to-orange-600/5 rounded-2xl border-2 border-orange-500 p-3 flex flex-col items-center justify-center text-center shadow-lg shadow-orange-500/10">
             <span class="text-[10px] font-bold text-orange-400 uppercase tracking-wide mb-2">🔥 No es Ganancia</span>
-            <span class="text-lg font-black text-orange-400 leading-tight">${formatCurrency(r.totalToCharge - r.etiquetas.gananciaReal)}</span>
+            <span class="text-lg font-black text-orange-400 leading-tight">${formatCurrency(noEsGananciaVal)}</span>
           </div>
           <div class="bg-gradient-to-br from-purple-500/25 to-purple-600/5 rounded-2xl border-2 border-purple-500 p-3 flex flex-col items-center justify-center text-center shadow-lg shadow-purple-500/10">
             <span class="text-[10px] font-bold text-purple-400 uppercase tracking-wide mb-2">🏦 Fondo GWRLD</span>
-            <span class="text-lg font-black text-purple-400 leading-tight">${formatCurrency(r.fondoGwrl ?? ((r.materiaPrima || 0) + (r.reposicionOtros || 0)) * SYSTEM_CONFIG.GWRLD_FUND_RATE)}</span>
+            <span class="text-lg font-black text-purple-400 leading-tight">${formatCurrency(fondoGwrldVal)}</span>
           </div>
         </div>
         <div class="bg-zinc-900 rounded-2xl border border-zinc-800 overflow-hidden mb-5">
@@ -1505,6 +1510,7 @@ function Calculator() {
               ${r.breakdown.packagingExtras > 0 ? `<div class="flex justify-between pl-3"><span class="text-zinc-500">Materiales de Embalaje</span><span class="font-mono text-white">${formatCurrency(r.breakdown.packagingExtras)}</span></div>` : ''}
             `}
             <div class="pt-2 mt-1 border-t border-zinc-800"></div>
+            <div class="flex justify-between items-center bg-purple-500/10 border border-purple-500/30 px-3 py-2 rounded-lg"><span class="text-purple-400 text-xs font-bold">🏦 Fondo GWRLD (+0.5x MP + Empaque)</span><span class="font-mono text-purple-300 font-bold">${formatCurrency(fondoGwrldVal)}</span></div>
             ${r.breakdown.shipping > 0 ? `<div class="flex justify-between"><span class="text-zinc-400">🚚 Envío</span><span class="font-mono text-white font-bold">${formatCurrency(r.breakdown.shipping)}</span></div>` : ''}
             <div class="flex justify-between"><span class="text-zinc-400">👤 Mano de Obra</span><span class="font-mono text-white font-bold">${formatCurrency(r.breakdown.labor)}</span></div>
             ${r.feeEstimate > 0 ? `<div class="flex justify-between"><span class="text-zinc-400">💳 Comisión Pasarela</span><span class="font-mono text-white font-bold">${formatCurrency(r.feeEstimate)}</span></div>` : ''}
@@ -1721,8 +1727,9 @@ function renderPackageStep2(state) {
               <span class="text-zinc-700">|</span>
               <span class="text-green-400">Ahorro: ${formatCurrency(savings)} (${savingsPercent}%)</span>
             </div>
-            <div class="mt-4 text-[10px] text-purple-400 bg-purple-500/10 border border-purple-500/20 p-2 font-mono">
-              💡 N-1: Solo 1 envío cobrado. ${n1.productCount - 1} envíos descontados.
+            <div class="mt-4 text-[10px] text-purple-400 bg-purple-500/10 border border-purple-500/20 p-2 font-mono space-y-1">
+              <div>💡 N-1: Solo 1 envío cobrado. ${n1.productCount - 1} envíos descontados.</div>
+              <div>🏦 Fondo GWRLD del paquete: $${formatCurrency(n1.fondoGwrld || 0)}</div>
             </div>
           </div>
           
@@ -1807,7 +1814,7 @@ function renderPackageStep2(state) {
           <div class="bg-zinc-900 border border-zinc-800 p-5">
             <h3 class="text-xs font-bold text-white mb-3 uppercase flex items-center gap-2">${Icons.Edit(14)} Precio Manual</h3>
             <input type="text" inputmode="decimal" value="${state.manualPrice || ''}" oninput="debouncedManualPackagePrice(this.value)" onblur="handleManualPackagePriceBlur(this.value)" placeholder="Sobreescribir precio..." class="w-full bg-zinc-950 border border-zinc-700 p-3 text-lg font-bold text-purple-400 focus:outline-none focus:border-purple-500" />
-            ${state.manualPrice ? `<div class="mt-2 text-[10px] text-zinc-500 font-mono text-right">Ganancia Real: <span class="text-white">${formatCurrency(state.manualPrice - Math.round(state.manualPrice * (n1.wompiRate || 0)) - n1.productionCosts - n1.realLogisticsCost)}</span></div>` : ''}
+            ${state.manualPrice ? `<div class="mt-2 text-[10px] text-zinc-500 font-mono text-right">Ganancia Real: <span class="text-white">${formatCurrency(state.manualPrice - Math.round(state.manualPrice * (n1.wompiRate || 0)) - n1.productionCosts - (n1.fondoGwrld || 0) - n1.realLogisticsCost)}</span></div>` : ''}
           </div>
           
         </div>
@@ -1967,7 +1974,7 @@ window.savePackageToDatabase = async () => {
   const items_composition = Object.values(compositionMap);
 
   const suggestedPrice = state.manualPrice || r.decisionMatrix[0].clientPrice;
-  const basePrice = r.productionCosts + r.realLogisticsCost;
+  const basePrice = r.productionCosts + (r.fondoGwrld || 0) + r.realLogisticsCost;
 
   const modal = document.createElement('div');
   modal.id = 'bundleForgeModal';
@@ -2354,22 +2361,28 @@ window.viewHistoryItem = (id, type) => {
           </div>
           
           <!-- Stats Grid -->
-          <div class="grid grid-cols-2 gap-3">
-            <div class="bg-zinc-800/50 border border-zinc-700 p-3">
-              <p class="text-[10px] text-zinc-500 uppercase">Tiempo Total</p>
-              <p class="text-sm font-bold text-white">${formatHours(r.totalProductionTime || 0)}</p>
+          <div class="grid grid-cols-3 gap-2">
+            <div class="bg-zinc-800/50 border border-zinc-700 p-2.5">
+              <p class="text-[9px] text-zinc-500 uppercase">Tiempo Total</p>
+              <p class="text-xs font-bold text-white">${formatHours(r.totalProductionTime || 0)}</p>
             </div>
-            <div class="bg-zinc-800/50 border border-zinc-700 p-3">
-              <p class="text-[10px] text-zinc-500 uppercase">Ganancia Neta</p>
-              <p class="text-sm font-bold text-green-400">$${formatCurrency(r.etiquetas ? r.etiquetas.gananciaReal : (r.netProfit || 0))}</p>
+            <div class="bg-zinc-800/50 border border-zinc-700 p-2.5">
+              <p class="text-[9px] text-zinc-500 uppercase">Ganancia Neta</p>
+              <p class="text-xs font-bold text-green-400">$${formatCurrency(r.etiquetas ? r.etiquetas.gananciaReal : (r.netProfit || 0))}</p>
+            </div>
+            <div class="bg-purple-500/10 border border-purple-500/40 p-2.5">
+              <p class="text-[9px] text-purple-400 uppercase">Fondo GWRLD</p>
+              <p class="text-xs font-bold text-purple-300">$${formatCurrency(r.etiquetas?.fondoGwrld ?? r.fondoGwrld ?? 0)}</p>
             </div>
           </div>
           
           <!-- Breakdown -->
           <div class="bg-zinc-800/30 border border-zinc-700 p-3 space-y-2 text-xs">
-            <div class="flex justify-between"><span class="text-zinc-500">Costos Duros</span><span class="text-white font-mono">$${formatCurrency(r.hardCosts || 0)}</span></div>
+            <div class="flex justify-between"><span class="text-zinc-500">Materia Prima</span><span class="text-white font-mono">$${formatCurrency(r.materiaPrima ?? ((r.breakdown?.material || 0) + (r.breakdown?.supplies || 0)))}</span></div>
+            <div class="flex justify-between"><span class="text-zinc-500">Costos Duros + Riesgo</span><span class="text-white font-mono">$${formatCurrency((r.hardCosts || 0) + (r.breakdown?.failureRiskPremium || 0))}</span></div>
             <div class="flex justify-between"><span class="text-zinc-500">Mano de Obra</span><span class="text-white font-mono">$${formatCurrency(r.softCosts || 0)}</span></div>
             <div class="flex justify-between"><span class="text-zinc-500">Logística</span><span class="text-white font-mono">$${formatCurrency(r.logisticsCosts || 0)}</span></div>
+            ${(r.etiquetas?.fondoGwrld ?? r.fondoGwrld ?? 0) > 0 ? `<div class="flex justify-between text-purple-400"><span>Fondo GWRLD (+0.5x MP+Emp.)</span><span class="font-mono font-bold">$${formatCurrency(r.etiquetas?.fondoGwrld ?? r.fondoGwrld ?? 0)}</span></div>` : ''}
           </div>
           
           ${quote.notes ? `<div class="bg-zinc-800/30 border border-zinc-700 p-3"><p class="text-[10px] text-zinc-500 uppercase mb-1">Notas</p><p class="text-xs text-zinc-300">${quote.notes}</p></div>` : ''}
@@ -2452,7 +2465,12 @@ window.editQuoteFromHistory = (id) => {
       })(),
       labor: quote.labor || {},
       logistics: { ...(quote.logistics || {}), shipping: (quote.logistics?.shipping === 'nacional' ? 'local' : (quote.logistics?.shipping || 'pickup')), isFreeShipping: quote.is_free_shipping || (quote.logistics || {}).isFreeShipping || false },
-      pricing: quote.pricing || {},
+      pricing: {
+        gateway: 'wompi',
+        profitMargin: window.SICMA_CONSTANTS.COMPLEXITY_LEVELS[quote.labor?.complexity]?.margin ?? window.SICMA_CONSTANTS.SYSTEM_CONFIG.DEFAULT_MARGIN,
+        additionalCharge: 0,
+        ...(quote.pricing || {})
+      },
       results: quote.results || {},
       // Quote metadata
       quote_name: quote.quote_name,
