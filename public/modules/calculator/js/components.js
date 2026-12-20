@@ -326,6 +326,9 @@ function Calculator() {
     const activeVal = val === true ? 'max' : val;
     const catUpper = category.charAt(0).toUpperCase() + category.slice(1);
     const tiers = getTierValues(costConfig);
+    state._multipliersOpen = state._multipliersOpen || {};
+    const multiKey = `${category}_${prop}`;
+    const isMultiOpen = !!state._multipliersOpen[multiKey];
     
     return `<div class="p-3 bg-zinc-800 rounded-lg flex flex-col gap-2">
       <div class="flex items-center justify-between">
@@ -344,11 +347,16 @@ function Calculator() {
         <button onclick="update${catUpper}('${prop}', 'min')" class="py-1 rounded border text-[10px] font-semibold transition ${activeVal === 'min' ? 'border-cyan-500 bg-cyan-500/20 text-cyan-400' : 'border-zinc-700 text-zinc-500'}">$<br>$${formatCurrency(tiers.min)}</button>
       </div>
       ${allowMultipliers ? `
+      <button onclick="toggleMultipliers('${category}', '${prop}')" class="text-[10px] font-mono font-semibold text-zinc-500 hover:text-amber-400 transition flex items-center justify-between w-full">
+        <span>${isMultiOpen ? '▴ Ocultar multiplicadores' : '▾ Más niveles (x2/x3/x4)'}</span>
+      </button>
+      ${isMultiOpen ? `
       <div class="grid grid-cols-3 gap-1 animate-fade-in">
         <button onclick="update${catUpper}('${prop}', '${activeVal === 'x4' ? 'max' : 'x4'}')" class="py-1 rounded border text-[10px] font-semibold transition ${activeVal === 'x4' ? 'border-amber-500 bg-amber-500/20 text-amber-400' : 'border-zinc-700 text-zinc-500'}">x4<br>$${formatCurrency(tiers.max * 4)}</button>
         <button onclick="update${catUpper}('${prop}', '${activeVal === 'x3' ? 'max' : 'x3'}')" class="py-1 rounded border text-[10px] font-semibold transition ${activeVal === 'x3' ? 'border-amber-500 bg-amber-500/20 text-amber-400' : 'border-zinc-700 text-zinc-500'}">x3<br>$${formatCurrency(tiers.max * 3)}</button>
         <button onclick="update${catUpper}('${prop}', '${activeVal === 'x2' ? 'max' : 'x2'}')" class="py-1 rounded border text-[10px] font-semibold transition ${activeVal === 'x2' ? 'border-amber-500 bg-amber-500/20 text-amber-400' : 'border-zinc-700 text-zinc-500'}">x2<br>$${formatCurrency(tiers.max * 2)}</button>
       </div>
+      ` : ''}
       ` : ''}
       ` : ''}
     </div>`;
@@ -378,9 +386,16 @@ function Calculator() {
     clearPresetFlags();
     state.labor[key] = value;
     if (key === 'complexity') {
-      const margins = { simple: 25, easy: 30, medium: 35, hard: 40 };
-      if (margins[value]) state.pricing.profitMargin = margins[value];
+      const margin = COMPLEXITY_LEVELS[value]?.margin;
+      if (margin) state.pricing.profitMargin = margin;
     }
+    renderCalculatorWithScroll();
+  };
+
+  window.toggleMultipliers = (category, prop) => {
+    state._multipliersOpen = state._multipliersOpen || {};
+    const key = `${category}_${prop}`;
+    state._multipliersOpen[key] = !state._multipliersOpen[key];
     renderCalculatorWithScroll();
   };
   window.updateLogistics = (key, value) => { state.logistics[key] = value; renderCalculatorWithScroll(); };
@@ -1110,8 +1125,8 @@ function Calculator() {
       state.labor.otherSuppliesToggle = !!preset.otherSuppliesToggle;
       state.labor.superglueToggle = preset.superglueToggle;
       // Margen según complejidad
-      const margins = { simple: 25, easy: 30, medium: 35, hard: 40 };
-      if (margins[preset.complexity]) state.pricing.profitMargin = margins[preset.complexity];
+      const presetMargin = COMPLEXITY_LEVELS[preset.complexity]?.margin;
+      if (presetMargin) state.pricing.profitMargin = presetMargin;
       // Logística (step 4)
       state.logistics.shipping = preset.shipping;
       state.logistics.packagingType = preset.packagingType;
@@ -1204,8 +1219,7 @@ function Calculator() {
             const isActive = state._activePreset === key;
             const c = presetColors[preset.color];
             const complexityLabel = COMPLEXITY_LEVELS[preset.complexity]?.name || preset.complexity;
-            const marginMap = { simple: 25, easy: 30, medium: 35, hard: 40 };
-            const presetMargin = marginMap[preset.complexity] || 30;
+            const presetMargin = COMPLEXITY_LEVELS[preset.complexity]?.margin || 30;
 
             const suppliesItems = [
               preset.primerToggle && { label: 'Primer', cost: getPresetTierCost(preset.primerToggle, SYSTEM_CONFIG.PRIMER_COST) },

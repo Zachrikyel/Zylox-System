@@ -48,10 +48,11 @@ const PACKAGING = [
 const COMPLEXITY_LEVELS = {
   // Los insumos reales (primer, laca, lija, pintura, etc.) se cobran aparte vía toggles
   // Tiempos totales (post-proceso + operador): Fácil 60min, Media 150min, Difícil 200min
-  simple: { name: 'Simple (Solo Impresión)', postProcessMinutes: 5, operatorMinutes: 0, failureRisk: 0.02 },
-  easy: { name: 'Fácil', postProcessMinutes: 55, operatorMinutes: 5, failureRisk: 0.20 },
-  medium: { name: 'Media', postProcessMinutes: 145, operatorMinutes: 5, failureRisk: 0.35 },
-  hard: { name: 'Difícil', postProcessMinutes: 190, operatorMinutes: 10, failureRisk: 0.50 }
+  // margin: porcentaje de ganancia que se aplica en el paso 5 al elegir la complejidad
+  simple: { name: 'Simple (Solo Impresión)', postProcessMinutes: 5, operatorMinutes: 0, failureRisk: 0.02, margin: 10 },
+  easy: { name: 'Fácil', postProcessMinutes: 55, operatorMinutes: 5, failureRisk: 0.10, margin: 20 },
+  medium: { name: 'Media', postProcessMinutes: 145, operatorMinutes: 5, failureRisk: 0.20, margin: 35 },
+  hard: { name: 'Difícil', postProcessMinutes: 190, operatorMinutes: 10, failureRisk: 0.40, margin: 50 }
 };
 
 const GATEWAYS = [
@@ -76,7 +77,7 @@ const PACKAGE_CONFIG = {
 
 const SYSTEM_CONFIG = {
   DEFAULT_KWH_PRICE: 920,
-  DEFAULT_MARGIN: 25,
+  DEFAULT_MARGIN: 10,
   HOURLY_LABOR_RATE: 30000,
   AMS_ADDITIONAL_RISK: 0.02,
   PRIMER_COST: 15000,  // 1/4 de lata (soporta multiplicadores x2, x3, x4 hasta lata completa)
