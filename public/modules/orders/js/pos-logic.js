@@ -138,6 +138,8 @@ const WizardLogic = {
 
             if (p.product_colors?.length > 0 && !variantName) return;
 
+            const snap = OrdersUI.getProductFinancialSnapshot(p);
+
             CartManager.cart.push({
                 uniqueId: Date.now() + Math.random(),
                 productId: id,
@@ -146,11 +148,12 @@ const WizardLogic = {
                 qty: qty,
                 variantName: variantName,
                 variantId: variantId,
-                // Fotografía congelada para Cuentas: lo que la calculadora predijo para
-                // este producto, sin importar en qué termine vendiéndose finalUnitPrice.
+                // Fotografía congelada para Cuentas: Costo Operativo (Luz+Máquina+Riesgo), Mano de Obra y Fondo GWRLD separados.
                 predictedPrice: p.base_price || 0,
                 predictedProfit: p.profit_margin || 0,
-                predictedOperationalCost: (p.specific_kwh_cost || 0) + (p.specific_wear_cost || 0) + (p.specific_labor_cost || 0)
+                predictedOperationalCost: snap.operationalCost,
+                predictedLaborCost: snap.laborCost,
+                predictedGwrldFund: snap.gwrldFund
             });
         });
     },
@@ -164,20 +167,21 @@ const WizardLogic = {
             if (!p) continue;
 
             const finalUnitPrice = p.sale_price || p.base_price;
+            const snap = OrdersUI.getProductFinancialSnapshot(p);
 
             CartManager.cart.push({
                 uniqueId: Date.now() + Math.random(),
                 productId: id,
                 name: p.name,
                 basePrice: finalUnitPrice,
-                qty: 1, // Default qty for combos is 1, they can adjust in cart? Wait, there is no qty adjuster in cart right now...
-                // Actually they need to be able to sell multiple combos. Let me set it to 1, and the user can just tap it multiple times? No, they can't.
-                // Wait, if it's 1 by default, the review cart (Step 3) only shows static text! Let's just default to 1.
+                qty: 1,
                 variantName: 'N/A',
                 variantId: null,
                 predictedPrice: p.base_price || 0,
                 predictedProfit: p.profit_margin || 0,
-                predictedOperationalCost: (p.specific_kwh_cost || 0) + (p.specific_wear_cost || 0) + (p.specific_labor_cost || 0)
+                predictedOperationalCost: snap.operationalCost,
+                predictedLaborCost: snap.laborCost,
+                predictedGwrldFund: snap.gwrldFund
             });
         }
     }
@@ -321,7 +325,7 @@ const CartManager = {
             const { data: allBom } = await supabase.from('product_bom').select('product_id, material_id, quantity_required, product_color_id').in('product_id', productIds);
 
             for (const item of CartManager.cart) {
-                const { data: insertedItem, error: itemError } = await supabase.from('order_items').insert({
+                const baseOrderItem = {
                     order_id: order.id,
                     product_id: item.productId,
                     quantity: item.qty,
@@ -332,7 +336,16 @@ const CartManager = {
                     predicted_price: item.predictedPrice || 0,
                     predicted_profit: item.predictedProfit || 0,
                     predicted_operational_cost: item.predictedOperationalCost || 0
+                };
+                let { data: insertedItem, error: itemError } = await supabase.from('order_items').insert({
+                    ...baseOrderItem,
+                    predicted_labor_cost: item.predictedLaborCost || 0,
+                    predicted_gwrld_fund: item.predictedGwrldFund || 0
                 }).select().single();
+
+                if (itemError && /predicted_labor_cost|predicted_gwrld_fund|PGRST204|42703/i.test(itemError.message || itemError.code || '')) {
+                    ({ data: insertedItem, error: itemError } = await supabase.from('order_items').insert(baseOrderItem).select().single());
+                }
 
                 if (itemError) throw itemError;
 

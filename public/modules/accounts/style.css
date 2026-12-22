@@ -1,20 +1,25 @@
-/* ZYLOX CUENTAS THEME */
+/* =========================================================
+   ZYLOX CUENTAS — CYBER-CUT THEME v2
+   ========================================================= */
 
 :root {
+    color-scheme: dark;
     --cyber-primary: #39FF14;
     --cyber-secondary: #B026FF;
     --cyber-cyan: #00F5FF;
-    --cyber-bg: rgba(10, 10, 10, 0.95);
-    --cyber-border: rgba(255, 255, 255, 0.1);
+    --cyber-orange: #FF6B00;
+    --cyber-amber: #F59E0B;
+    --cyber-bg: rgba(12, 12, 16, 0.92);
+    --cyber-border: rgba(255, 255, 255, 0.09);
 }
 
 /* 1. ANIMACIONES */
 .animate-fade-in {
-    animation: fadeIn 0.3s ease-out forwards;
+    animation: fadeIn 0.25s ease-out forwards;
 }
 
 @keyframes fadeIn {
-    from { opacity: 0; transform: translateY(10px); }
+    from { opacity: 0; transform: translateY(8px); }
     to { opacity: 1; transform: translateY(0); }
 }
 
@@ -27,25 +32,44 @@
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
-/* 3. INPUTS ESTILIZADOS */
+/* 3. CORTES GEOMÉTRICOS CYBER-CUT */
+.cyber-cut-card {
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%);
+}
+
+.cyber-cut-sm {
+    clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+}
+
+.cyber-cut-xs {
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
+}
+
+/* 4. INPUTS Y SELECTS DARK CYBER */
 input[type="text"],
 input[type="number"],
 input[type="month"],
 select,
 textarea {
-    background-color: rgba(0, 0, 0, 0.6) !important;
-    border: 1px solid #333 !important;
-    color: white !important;
+    background-color: rgba(8, 8, 12, 0.85) !important;
+    border: 1px solid #27272a !important;
+    color: #ffffff !important;
     border-radius: 0 !important;
+    color-scheme: dark;
+}
+
+select option,
+select optgroup {
+    background-color: #0a0a0e !important;
+    color: #ffffff !important;
 }
 
 input:focus, select:focus, textarea:focus {
-    border-color: var(--cyber-primary) !important;
-    box-shadow: 0 0 15px rgba(57, 255, 20, 0.1);
+    border-color: var(--cyber-secondary) !important;
+    box-shadow: 0 0 14px rgba(176, 38, 255, 0.18);
     outline: none;
 }
 
-/* Hide number spinners */
 input[type=number]::-webkit-inner-spin-button,
 input[type=number]::-webkit-outer-spin-button {
     -webkit-appearance: none;
@@ -56,101 +80,119 @@ input[type=number] {
     appearance: textfield;
 }
 
-/* 4. INVENTORY ROW */
-.inventory-row {
-    background: rgba(20, 20, 25, 0.8);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-left: 3px solid var(--cyber-cyan);
-    padding: 12px 16px;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    transition: all 0.2s ease;
-    cursor: default;
-}
-
-.inventory-row:hover {
-    border-left-color: var(--cyber-primary);
-    background: rgba(30, 30, 35, 0.9);
-    transform: translateX(4px);
-}
-
-.capacity-zero {
-    color: #ef4444 !important;
+/* 5. INVENTORY FILTER PILLS */
+.inv-pill {
+    padding: 5px 11px;
+    font-size: 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #a1a1aa;
+    background: rgba(24, 24, 27, 0.85);
+    border: 1px solid #27272a;
+    transition: all 0.18s ease;
+    cursor: pointer;
+    white-space: nowrap;
 }
 
-.capacity-ok {
-    color: var(--cyber-primary);
-    font-weight: 600;
+.inv-pill:hover {
+    color: #ffffff;
+    border-color: rgba(0, 245, 255, 0.45);
 }
 
-.capacity-none {
-    color: #71717a;
-    font-style: italic;
+.inv-pill.active {
+    color: #000000;
+    background: var(--cyber-cyan);
+    border-color: var(--cyber-cyan);
+    box-shadow: 0 0 12px rgba(0, 245, 255, 0.3);
 }
 
-/* 5. DASHBOARD CARDS */
-.dash-card {
-    background: linear-gradient(135deg, rgba(20, 20, 25, 0.9) 0%, rgba(10, 10, 12, 0.95) 100%);
+/* 6. BOLSILLO / POCKET CARDS (5 TARJETAS DASHBOARD) */
+.pocket-card {
+    background: linear-gradient(145deg, rgba(20, 20, 26, 0.94) 0%, rgba(10, 10, 14, 0.98) 100%);
     border: 1px solid rgba(255, 255, 255, 0.08);
-    padding: 16px;
+    padding: 18px;
     position: relative;
     overflow: hidden;
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%);
+    transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.dash-card::before {
+.pocket-card::before {
     content: '';
     position: absolute;
     top: 0;
     left: 0;
     right: 0;
-    height: 2px;
+    height: 3px;
     background: var(--card-accent, var(--cyber-primary));
+    box-shadow: 0 0 14px var(--card-accent, var(--cyber-primary));
 }
 
-.dash-card .card-value {
-    font-family: monospace;
-    font-size: 1.5rem;
+.pocket-card::after {
+    content: '';
+    position: absolute;
+    top: -30px;
+    right: -30px;
+    width: 110px;
+    height: 110px;
+    background: radial-gradient(circle, var(--card-accent, var(--cyber-primary)) 0%, transparent 70%);
+    opacity: 0.08;
+    pointer-events: none;
+    transition: opacity 0.25s ease;
+}
+
+.pocket-card:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--card-accent, #ffffff) 45%, transparent);
+}
+
+.pocket-card:hover::after {
+    opacity: 0.16;
+}
+
+.pocket-card .pocket-value {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 1.75rem;
     font-weight: 900;
-    line-height: 1;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
 }
 
-.dash-card .card-label {
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.15em;
-    color: #71717a;
-    margin-top: 4px;
+.pocket-card.hero .pocket-value {
+    font-size: 2rem;
 }
 
-/* 6. CHART CONTAINER */
+/* 7. CHART & SECTION CONTAINERS */
 .chart-box {
-    background: rgba(10, 10, 12, 0.8);
-    border: 1px solid rgba(255, 255, 255, 0.06);
-    padding: 16px;
+    background: linear-gradient(145deg, rgba(16, 16, 22, 0.9) 0%, rgba(10, 10, 14, 0.95) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 18px;
     position: relative;
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%);
 }
 
-.chart-box canvas {
-    max-height: 220px;
+.chart-box .chart-canvas-wrap {
+    position: relative;
+    height: 220px;
 }
 
 .chart-title {
     font-size: 10px;
     text-transform: uppercase;
-    letter-spacing: 0.15em;
-    color: #71717a;
-    margin-bottom: 12px;
-    font-weight: 700;
+    letter-spacing: 0.16em;
+    color: #a1a1aa;
+    font-weight: 800;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-/* 7. MODAL OVERLAY & SHEET */
+/* 8. MODAL OVERLAY & SHEET */
 .modal-overlay {
     position: fixed;
     inset: 0;
     background: rgba(0, 0, 0, 0.85);
-    backdrop-filter: blur(5px);
+    backdrop-filter: blur(6px);
     z-index: 200;
     display: flex;
     justify-content: center;
@@ -165,98 +207,125 @@ input[type=number] {
     display: none;
 }
 
+@media (min-width: 640px) {
+    .modal-overlay {
+        align-items: center;
+        padding: 16px;
+    }
+}
+
 .modal-sheet {
     width: 100%;
-    max-width: 500px;
-    max-height: 85vh;
+    max-width: 520px;
+    max-height: 88vh;
     overflow-y: auto;
-    background: #0a0a0c;
-    border-top: 2px solid var(--cyber-primary);
-    border-radius: 20px 20px 0 0;
-    padding: 24px;
-    animation: slideUp 0.3s ease-out;
+    background: #0c0c10;
+    border: 1px solid rgba(176, 38, 255, 0.35);
+    border-top: 3px solid var(--cyber-secondary);
+    padding: 22px;
+    animation: slideUp 0.25s ease-out;
+}
+
+@media (min-width: 640px) {
+    .modal-sheet {
+        clip-path: polygon(0 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%);
+        animation: fadeIn 0.2s ease-out;
+    }
 }
 
 .modal-centered {
     width: 100%;
-    max-width: 500px;
+    max-width: 520px;
     max-height: 85vh;
     overflow-y: auto;
-    background: #0a0a0c;
-    border: 1px solid rgba(255,255,255,0.1);
-    padding: 24px;
+    background: #0c0c10;
+    border: 1px solid rgba(0, 245, 255, 0.35);
+    border-top: 3px solid var(--cyber-cyan);
+    padding: 22px;
     animation: fadeIn 0.2s ease-out;
     margin: 16px;
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%);
 }
 
-/* 8. TABS */
+/* 9. TABS */
 .tab-bar {
     display: flex;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    gap: 6px;
+    background: rgba(0, 0, 0, 0.5);
+    padding: 4px;
+    border: 1px solid #27272a;
     margin-bottom: 16px;
 }
 
 .tab-btn {
     flex: 1;
-    padding: 10px;
+    padding: 9px 10px;
     text-align: center;
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 800;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     text-transform: uppercase;
     letter-spacing: 0.1em;
     color: #71717a;
-    border-bottom: 2px solid transparent;
     cursor: pointer;
-    transition: all 0.2s;
-    background: none;
-    border-top: none;
-    border-left: none;
-    border-right: none;
+    transition: all 0.18s ease;
+    background: transparent;
+    border: none;
 }
 
 .tab-btn:hover {
-    color: #a1a1aa;
+    color: #e4e4e7;
 }
 
 .tab-btn.active {
-    color: var(--cyber-primary);
-    border-bottom-color: var(--cyber-primary);
+    color: #000000;
+    background: var(--cyber-primary);
 }
 
-/* 9. MOVEMENT HISTORY ITEM */
+/* 10. BUCKET PICKER CARDS IN MODAL */
+.bucket-option {
+    background: rgba(20, 20, 26, 0.9);
+    border: 1px solid #27272a;
+    padding: 10px 12px;
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
+}
+
+.bucket-option:hover {
+    border-color: #52525b;
+    background: rgba(30, 30, 38, 0.95);
+}
+
+.bucket-option.selected {
+    border-color: var(--b-color, #B026FF);
+    background: color-mix(in srgb, var(--b-color, #B026FF) 14%, rgba(16, 16, 22, 0.95));
+    box-shadow: 0 0 14px color-mix(in srgb, var(--b-color, #B026FF) 25%, transparent);
+}
+
+/* 11. MOVEMENT HISTORY ITEM */
 .movement-item {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 10px 12px;
-    background: rgba(255, 255, 255, 0.02);
-    border-left: 3px solid #333;
-    transition: background 0.2s;
+    gap: 12px;
+    padding: 11px 14px;
+    background: rgba(20, 20, 26, 0.65);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-left: 3px solid var(--mv-accent, #3f3f46);
+    transition: background 0.18s ease, border-color 0.18s ease;
 }
 
 .movement-item:hover {
-    background: rgba(255, 255, 255, 0.04);
+    background: rgba(30, 30, 38, 0.85);
 }
 
-.movement-item.money {
-    border-left-color: var(--cyber-secondary);
+/* 12. FAB OCTAGONAL */
+.fab-cyber {
+    clip-path: polygon(26% 0%, 74% 0%, 100% 26%, 100% 74%, 74% 100%, 26% 100%, 0% 74%, 0% 26%);
 }
 
-.movement-item.material {
-    border-left-color: var(--cyber-cyan);
-}
-
-/* 10. VALIDATOR MODAL */
-.validator-product-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px;
-    background: rgba(0, 0, 0, 0.3);
-    border: 1px solid #222;
-    margin-bottom: 6px;
-}
-
+/* 13. VALIDATOR HELPERS */
 .validator-result-ok {
     color: var(--cyber-primary);
     font-weight: 700;
@@ -265,19 +334,4 @@ input[type=number] {
 .validator-result-fail {
     color: #ef4444;
     font-weight: 700;
-}
-
-/* 11. FAB octagonal override */
-.fab-cyber {
-    clip-path: polygon(30% 0%, 70% 0%, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0% 70%, 0% 30%);
-}
-
-/* 12. Badge helpers */
-.badge-stock {
-    font-size: 9px;
-    padding: 2px 6px;
-    border-radius: 2px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
 }

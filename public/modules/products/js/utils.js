@@ -174,6 +174,7 @@ window.createProduct = async (formData, linkedQuoteId = null) => {
         print_time_minutes: timeMinutes,
         specific_kwh_cost: window.parseLocalFloat(formData.kwhCost),
         specific_wear_cost: window.parseLocalFloat(formData.wearCost),
+        specific_labor_cost: window.parseLocalFloat(formData.laborCost),
         dimensions_cm: formData.packDims,
         material_weight_kg: weightKg,
         slug: slugify(`${formData.name}-${formData.sku}`),
@@ -182,7 +183,16 @@ window.createProduct = async (formData, linkedQuoteId = null) => {
         is_stock_item: formData.isStockItem !== false,
     };
 
-    const { data, error } = await supabase.from('products').insert([payload]).select().single();
+    const extendedPayload = {
+        ...payload,
+        ...(formData.riskCost !== undefined ? { specific_risk_cost: window.parseLocalFloat(formData.riskCost) } : {}),
+        ...(formData.gwrldFund !== undefined ? { specific_gwrld_fund: window.parseLocalFloat(formData.gwrldFund) } : {})
+    };
+
+    let { data, error } = await supabase.from('products').insert([extendedPayload]).select().single();
+    if (error && /specific_risk_cost|specific_gwrld_fund|PGRST204|42703/i.test(error.message || error.code || '')) {
+        ({ data, error } = await supabase.from('products').insert([payload]).select().single());
+    }
     if (error) {
         if (error.code === '42501') throw new Error("Permiso denegado (RLS).");
         throw error;
@@ -483,21 +493,33 @@ window.syncProductFromQuote = async (productId) => {
     const quote = await window.fetchLinkedQuote(productId);
     if (!quote) return { success: false, reason: 'no_quote' };
 
-    const newBasePrice = Math.round(quote.results?.finalPrice || 0);
-    // Mismo fix que en el importador: etiquetas.gananciaReal ya resta la comisión de
-    // pasarela, netProfit no — quedaba sobreestimado en cotizaciones pagadas por Wompi.
-    const newMargin = Math.round(quote.results?.etiquetas ? quote.results.etiquetas.gananciaReal : (quote.results?.netProfit || 0));
+    const r = quote.results || {};
+    const newBasePrice = Math.round(r.finalPrice || 0);
+    const newMargin = Math.round(r.etiquetas ? r.etiquetas.gananciaReal : (r.netProfit || 0));
+    const newKwh = Math.round(r.breakdown?.energy || 0);
+    const newWear = Math.round(r.breakdown?.wear || 0);
+    const newLabor = Math.round(r.breakdown?.labor ?? r.softCosts ?? 0);
+    const newRisk = Math.round(r.breakdown?.failureRiskPremium || 0);
+    const newGwrld = Math.round(r.etiquetas?.fondoGwrld ?? r.fondoGwrld ?? (((r.materiaPrima || 0) + (r.reposicionOtros || 0)) * 0.5));
 
     const supabase = getSupabase();
     if (!supabase) return { success: false, reason: 'no_connection' };
 
-    const { error } = await supabase
+    const baseUpdate = {
+        base_price: newBasePrice,
+        profit_margin: newMargin,
+        specific_kwh_cost: newKwh,
+        specific_wear_cost: newWear,
+        specific_labor_cost: newLabor
+    };
+    let { error } = await supabase
         .from('products')
-        .update({
-            base_price: newBasePrice,
-            profit_margin: newMargin
-        })
+        .update({ ...baseUpdate, specific_risk_cost: newRisk, specific_gwrld_fund: newGwrld })
         .eq('id', productId);
+
+    if (error && /specific_risk_cost|specific_gwrld_fund|PGRST204|42703/i.test(error.message || error.code || '')) {
+        ({ error } = await supabase.from('products').update(baseUpdate).eq('id', productId));
+    }
 
     if (error) return { success: false, reason: error.message };
     return { success: true, newBasePrice, newMargin, quoteName: quote.quote_name };

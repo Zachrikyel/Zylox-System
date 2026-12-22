@@ -2,6 +2,7 @@ const OrdersUI = {
     state: {
         products: [],
         bundles: [],
+        quotesByProduct: {},
         selectedProductIds: new Set(),
         currentView: 'home',
         currentStep: 0,
@@ -10,9 +11,50 @@ const OrdersUI = {
 
     init: async () => {
         OrdersUI.loadHomeStats();
-        // Prefetch products & bundles in background
+        // Prefetch products, bundles & linked quotes in background
         OrdersUI.fetchProducts();
         OrdersUI.fetchBundles();
+        OrdersUI.fetchQuotesMap();
+    },
+
+    fetchQuotesMap: async () => {
+        if (Object.keys(OrdersUI.state.quotesByProduct).length > 0) return;
+        const { data, error } = await window.supabaseClient
+            .from('sicma_quotes')
+            .select('product_id, results, created_at')
+            .not('product_id', 'is', null)
+            .order('created_at', { ascending: false });
+        if (!error && data) {
+            const map = {};
+            data.forEach(q => {
+                if (q.product_id && !map[q.product_id]) map[q.product_id] = q.results || {};
+            });
+            OrdersUI.state.quotesByProduct = map;
+        }
+    },
+
+    getProductFinancialSnapshot: (p) => {
+        const q = OrdersUI.state.quotesByProduct[p.id];
+        if (q) {
+            const energy = Number(q.breakdown?.energy) || 0;
+            const wear = Number(q.breakdown?.wear) || 0;
+            const hard = q.hardCosts !== undefined ? Number(q.hardCosts) : (energy + wear);
+            const risk = Number(q.breakdown?.failureRiskPremium) || 0;
+            const labor = Number(q.breakdown?.labor ?? q.softCosts) || 0;
+            const mp = q.materiaPrima !== undefined ? Number(q.materiaPrima) : ((Number(q.breakdown?.material) || 0) + (Number(q.breakdown?.supplies) || 0));
+            const emp = q.reposicionOtros !== undefined ? Number(q.reposicionOtros) : (Number(q.breakdown?.packaging) || 0);
+            const gwrld = Number(q.etiquetas?.fondoGwrld ?? q.fondoGwrld ?? ((mp + emp) * 0.5)) || 0;
+            return {
+                operationalCost: Math.round(hard + risk), // Luz + Máquina + Riesgo (SIN Mano de Obra)
+                laborCost: Math.round(labor),
+                gwrldFund: Math.round(gwrld)
+            };
+        }
+        return {
+            operationalCost: Math.round((Number(p.specific_kwh_cost) || 0) + (Number(p.specific_wear_cost) || 0) + (Number(p.specific_risk_cost) || 0)),
+            laborCost: Math.round(Number(p.specific_labor_cost) || 0),
+            gwrldFund: Math.round(Number(p.specific_gwrld_fund) || 0)
+        };
     },
 
     fetchProducts: async () => {
@@ -60,7 +102,7 @@ const OrdersUI = {
 
     startPosWizard: async () => {
         OrdersUI.state.isComboMode = false;
-        await OrdersUI.fetchProducts();
+        await Promise.all([OrdersUI.fetchProducts(), OrdersUI.fetchQuotesMap()]);
         OrdersUI.state.selectedProductIds.clear();
         CartManager.cart = [];
         WizardLogic.goToStep(1);
@@ -68,7 +110,7 @@ const OrdersUI = {
 
     startComboWizard: async () => {
         OrdersUI.state.isComboMode = true;
-        await OrdersUI.fetchBundles();
+        await Promise.all([OrdersUI.fetchBundles(), OrdersUI.fetchQuotesMap()]);
         OrdersUI.state.selectedProductIds.clear();
         CartManager.cart = [];
         WizardLogic.goToStep(1);
@@ -624,8 +666,11 @@ window.handleAddProductToOrder = async (orderId) => {
     try {
         const supabase = window.supabaseClient;
         
-        // 1. Insertar order_item
-        const { data: insertedItem, error: itemErr } = await supabase.from('order_items').insert({
+        await OrdersUI.fetchQuotesMap();
+        const snap = OrdersUI.getProductFinancialSnapshot(p);
+
+        // 1. Insertar order_item (con respaldo si aún no existen las columnas nuevas en DB)
+        const baseItemPayload = {
             order_id: orderId,
             product_id: productId,
             quantity: 1,
@@ -635,8 +680,16 @@ window.handleAddProductToOrder = async (orderId) => {
             selected_size: 'ÚNICA',
             predicted_price: p.base_price || 0,
             predicted_profit: p.profit_margin || 0,
-            predicted_operational_cost: (p.specific_kwh_cost || 0) + (p.specific_wear_cost || 0) + (p.specific_labor_cost || 0)
+            predicted_operational_cost: snap.operationalCost
+        };
+        let { data: insertedItem, error: itemErr } = await supabase.from('order_items').insert({
+            ...baseItemPayload,
+            predicted_labor_cost: snap.laborCost,
+            predicted_gwrld_fund: snap.gwrldFund
         }).select().single();
+        if (itemErr && /predicted_labor_cost|predicted_gwrld_fund|PGRST204|42703/i.test(itemErr.message || itemErr.code || '')) {
+            ({ data: insertedItem, error: itemErr } = await supabase.from('order_items').insert(baseItemPayload).select().single());
+        }
 
         if (itemErr) throw itemErr;
 

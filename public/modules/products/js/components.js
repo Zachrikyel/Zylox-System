@@ -880,8 +880,10 @@ window.selectQuoteForImport = (quoteId) => {
     s.printTime = (results.totalProductionTime || 0).toFixed(2);
     s.kwhCost = Math.round(results.breakdown ? results.breakdown.energy : 0);
     s.wearCost = Math.round(results.breakdown ? results.breakdown.wear : 0);
-    // Ganancia Neta real: etiquetas.gananciaReal ya resta la comisión de pasarela.
-    // netProfit no lo hace — quedaba sobreestimado en cotizaciones pagadas por Wompi.
+    s.laborCost = Math.round(results.breakdown?.labor ?? results.softCosts ?? 0);
+    s.riskCost = Math.round(results.breakdown?.failureRiskPremium || 0);
+    s.gwrldFund = Math.round(results.etiquetas?.fondoGwrld ?? results.fondoGwrld ?? (((results.materiaPrima || 0) + (results.reposicionOtros || 0)) * 0.5));
+    // Ganancia Neta real: etiquetas.gananciaReal ya resta la comisión de pasarela y Fondo GWRLD.
     s.margin = Math.round(results.etiquetas ? results.etiquetas.gananciaReal : (results.netProfit || 0));
     // Peso real: se suma directo de los colores capturados en el Paso 2 de la calculadora,
     // no se reconstruye desde el costo (eso se rompía en cuanto había colores a precios distintos).

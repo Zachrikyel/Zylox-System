@@ -7,8 +7,8 @@
     <title>Zylox Cuentas</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <link rel="stylesheet" href="../../core/styles.css">
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="../../core/styles.css?v=20261221">
+    <link rel="stylesheet" href="style.css?v=20261221">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
@@ -17,81 +17,192 @@
 
     <div id="app" class="h-screen flex flex-col relative">
 
+        <!-- ========================================================= -->
+        <!-- 1. HOME VIEW                                              -->
+        <!-- ========================================================= -->
         <div id="view-home"
-            class="absolute inset-0 flex flex-col p-6 animate-fade-in z-50 overflow-y-auto justify-center bg-zinc-900/10 backdrop-blur-sm">
-            <div class="max-w-3xl mx-auto w-full space-y-6">
-                <div class="text-center mb-2">
-                    <div class="text-5xl mb-2">🐈‍⬛</div>
-                    <h1 class="text-xl font-black uppercase italic tracking-tighter text-cyan-400">Cuentas</h1>
-                    <p class="text-[10px] text-zinc-600 font-mono uppercase">Michi vigila el inventario y la plata</p>
-                </div>
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <button onclick="CuentasUI.switchView('inventory')"
-                        class="group relative bg-zinc-900/80 border border-zinc-800 p-6 hover:border-cyan-500 transition-all text-left cyber-shape backdrop-blur-md">
-                        <div class="absolute top-4 right-4 text-zinc-700 group-hover:text-cyan-400 transition-colors">
-                            <i class="ph ph-cube text-4xl"></i></div>
-                        <h2 class="text-2xl font-black text-white uppercase italic mb-2 group-hover:text-cyan-400 tracking-tighter">
-                            Inventario</h2>
-                        <p class="text-xs text-zinc-500 font-mono">Cuánto te alcanza, por producto.</p>
-                    </button>
-                    <button onclick="CuentasUI.switchView('dashboard')"
-                        class="group relative bg-zinc-900/80 border border-zinc-800 p-6 hover:border-purple-500 transition-all text-left cyber-shape backdrop-blur-md">
-                        <div class="absolute top-4 right-4 text-zinc-700 group-hover:text-purple-500 transition-colors">
-                            <i class="ph ph-chart-donut text-4xl"></i></div>
-                        <h2 class="text-2xl font-black text-white uppercase italic mb-2 group-hover:text-purple-500 tracking-tighter">
-                            Dashboard</h2>
-                        <p class="text-xs text-zinc-500 font-mono">Ganancia, ganancia real, costo operativo.</p>
-                    </button>
-                </div>
-            </div>
-        </div>
+            class="absolute inset-0 flex flex-col p-6 animate-fade-in z-50 overflow-y-auto no-scrollbar justify-center">
+            <div class="max-w-xl mx-auto w-full space-y-6 my-auto">
 
-        <div id="view-inventory" class="absolute inset-0 hidden flex-col animate-fade-in z-40">
-            <div class="p-4 border-b border-zinc-800 flex items-center gap-3">
-                <button onclick="CuentasUI.switchView('home')" class="text-zinc-500 hover:text-white"><i class="ph ph-arrow-left text-xl"></i></button>
-                <input type="text" id="inventory-search" oninput="CuentasUI.filterInventory(this.value)" placeholder="Buscar producto..."
-                    class="flex-1 bg-zinc-900 border border-zinc-800 px-3 py-2 text-sm text-white focus:outline-none focus:border-cyan-500" />
-            </div>
-            <div id="inventory-container" class="flex-1 overflow-y-auto p-4 space-y-2 pb-24"></div>
-        </div>
-
-        <div id="view-dashboard" class="absolute inset-0 hidden flex-col animate-fade-in z-40">
-            <div class="p-4 border-b border-zinc-800 flex items-center gap-3 sticky top-0 bg-black/80 backdrop-blur-md z-10">
-                <button onclick="CuentasUI.switchView('home')" class="text-zinc-500 hover:text-white"><i class="ph ph-arrow-left text-xl"></i></button>
-                <div class="relative flex-1">
-                    <button id="month-picker-btn" onclick="CuentasUI.toggleMonthPicker()"
-                        class="bg-zinc-900 border border-zinc-800 px-4 py-2 text-xs text-white font-mono uppercase tracking-wider hover:border-purple-500 transition-colors flex items-center gap-2 w-full justify-between">
-                        <span id="month-picker-label">—</span>
-                        <i class="ph ph-caret-down text-zinc-500"></i>
-                    </button>
-                    <div id="month-picker-dropdown" class="hidden absolute top-full left-0 right-0 mt-1 bg-zinc-950 border border-zinc-700 shadow-xl shadow-black/50 z-50">
-                        <div class="flex items-center justify-between p-2 border-b border-zinc-800">
-                            <button onclick="CuentasUI.changePickerYear(-1)" class="w-8 h-8 flex items-center justify-center text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors">
-                                <i class="ph ph-caret-left"></i>
-                            </button>
-                            <span id="picker-year-label" class="text-sm font-bold text-purple-400 font-mono"></span>
-                            <button onclick="CuentasUI.changePickerYear(1)" class="w-8 h-8 flex items-center justify-center text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors">
-                                <i class="ph ph-caret-right"></i>
-                            </button>
+                <!-- Header Identity -->
+                <div class="flex items-center gap-4 bg-zinc-900/80 border border-zinc-800/90 p-4 cyber-cut-sm backdrop-blur-md">
+                    <div class="w-14 h-14 bg-black/70 border border-purple-500/40 flex items-center justify-center text-3xl shrink-0 cyber-cut-xs shadow-[0_0_20px_rgba(176,38,255,0.15)]">
+                        🐈‍⬛
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-2 mb-0.5">
+                            <span class="w-1.5 h-1.5 bg-[#39FF14] animate-pulse"></span>
+                            <span class="text-[9px] font-mono text-[#39FF14] uppercase tracking-[0.25em] font-bold">Núcleo Financiero</span>
                         </div>
-                        <div id="picker-months-grid" class="grid grid-cols-3 gap-1 p-2"></div>
+                        <h1 class="text-xl font-black uppercase italic tracking-tight text-white">Cuentas &amp; Bolsillos</h1>
+                        <p class="text-[11px] text-zinc-400 font-mono truncate">Michi vigila el inventario, los costos y el Fondo GWRLD</p>
                     </div>
                 </div>
-                <!-- hidden input to hold the value -->
-                <input type="hidden" id="dashboard-month" />
+
+                <!-- Main Navigation Cards -->
+                <div class="grid grid-cols-1 gap-4">
+                    <button onclick="CuentasUI.switchView('dashboard')"
+                        class="group relative overflow-hidden bg-zinc-900/90 border border-zinc-800 p-6 transition-all hover:border-purple-500 text-left cyber-cut-card backdrop-blur-md">
+                        <div class="absolute inset-0 bg-gradient-to-br from-purple-500/10 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                        <div class="flex items-start justify-between mb-3 relative z-10">
+                            <div class="p-3 bg-zinc-800/90 border border-zinc-700 text-purple-400 group-hover:text-white group-hover:bg-purple-600 group-hover:border-purple-400 transition-colors">
+                                <i class="ph ph-vault text-2xl block"></i>
+                            </div>
+                            <span class="text-[10px] font-mono font-bold text-purple-400 bg-purple-500/10 border border-purple-500/30 px-2.5 py-1 tracking-widest uppercase">5 Bolsillos</span>
+                        </div>
+                        <h2 class="text-xl font-black text-white uppercase italic mb-1 group-hover:text-purple-300 transition-colors relative z-10">
+                            Dashboard Financiero
+                        </h2>
+                        <p class="text-xs text-zinc-400 font-mono relative z-10">
+                            Ganancia, Ganancia Real, Costo Operativo, Mano de Obra y Fondo GWRLD.
+                        </p>
+                        <div class="mt-4 flex items-center gap-2 relative z-10">
+                            <div class="h-[2px] flex-1 bg-gradient-to-r from-purple-500/50 to-transparent"></div>
+                            <span class="text-[9px] text-zinc-500 font-mono uppercase tracking-widest group-hover:text-purple-400 transition-colors">Abrir Panel →</span>
+                        </div>
+                    </button>
+
+                    <button onclick="CuentasUI.switchView('inventory')"
+                        class="group relative overflow-hidden bg-zinc-900/90 border border-zinc-800 p-6 transition-all hover:border-cyan-500 text-left cyber-cut-card backdrop-blur-md">
+                        <div class="absolute inset-0 bg-gradient-to-br from-cyan-500/10 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                        <div class="flex items-start justify-between mb-3 relative z-10">
+                            <div class="p-3 bg-zinc-800/90 border border-zinc-700 text-cyan-400 group-hover:text-black group-hover:bg-cyan-400 group-hover:border-cyan-300 transition-colors">
+                                <i class="ph ph-cube text-2xl block"></i>
+                            </div>
+                            <span class="text-[10px] font-mono font-bold text-cyan-400 bg-cyan-500/10 border border-cyan-500/30 px-2.5 py-1 tracking-widest uppercase">Stock &amp; BOM</span>
+                        </div>
+                        <h2 class="text-xl font-black text-white uppercase italic mb-1 group-hover:text-cyan-300 transition-colors relative z-10">
+                            Inventario &amp; Capacidad
+                        </h2>
+                        <p class="text-xs text-zinc-400 font-mono relative z-10">
+                            Unidades fabricables según filamento, imanes y NFC, más validador de pedidos.
+                        </p>
+                        <div class="mt-4 flex items-center gap-2 relative z-10">
+                            <div class="h-[2px] flex-1 bg-gradient-to-r from-cyan-500/50 to-transparent"></div>
+                            <span class="text-[9px] text-zinc-500 font-mono uppercase tracking-widest group-hover:text-cyan-400 transition-colors">Explorar Stock →</span>
+                        </div>
+                    </button>
+                </div>
+
+                <!-- Quick Pulse Stats -->
+                <div class="grid grid-cols-3 gap-3 pt-2 border-t border-zinc-800/60">
+                    <div class="bg-black/40 border border-zinc-800/90 p-3 text-center cyber-cut-xs">
+                        <div class="text-2xl font-black text-cyan-400 italic font-mono" id="home-stat-products">--</div>
+                        <div class="text-[9px] text-zinc-500 font-mono uppercase tracking-widest mt-0.5">Productos</div>
+                    </div>
+                    <div class="bg-black/40 border border-zinc-800/90 p-3 text-center cyber-cut-xs">
+                        <div class="text-2xl font-black text-[#39FF14] italic font-mono" id="home-stat-orders">--</div>
+                        <div class="text-[9px] text-zinc-500 font-mono uppercase tracking-widest mt-0.5">Órdenes</div>
+                    </div>
+                    <div class="bg-black/40 border border-zinc-800/90 p-3 text-center cyber-cut-xs">
+                        <div class="text-2xl font-black text-purple-400 italic font-mono" id="home-stat-movements">--</div>
+                        <div class="text-[9px] text-zinc-500 font-mono uppercase tracking-widest mt-0.5">Retiros</div>
+                    </div>
+                </div>
+
             </div>
-            <div id="dashboard-container" class="flex-1 overflow-y-auto p-4 space-y-4 pb-24"></div>
+        </div>
+
+        <!-- ========================================================= -->
+        <!-- 2. INVENTORY VIEW                                         -->
+        <!-- ========================================================= -->
+        <div id="view-inventory" class="absolute inset-0 hidden flex-col animate-fade-in z-40">
+            <div class="p-4 border-b border-zinc-800/90 bg-black/80 backdrop-blur-md space-y-3 sticky top-0 z-20">
+                <div class="max-w-5xl mx-auto w-full flex items-center gap-3">
+                    <button onclick="CuentasUI.switchView('home')"
+                        class="w-10 h-10 bg-zinc-900 border border-zinc-800 hover:border-cyan-500 text-zinc-400 hover:text-white flex items-center justify-center transition-colors shrink-0">
+                        <i class="ph ph-arrow-left text-lg"></i>
+                    </button>
+                    <div class="relative flex-1">
+                        <i class="ph ph-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 text-sm pointer-events-none"></i>
+                        <input type="text" id="inventory-search" oninput="CuentasUI.filterInventory(this.value)"
+                            placeholder="Buscar por nombre o SKU..."
+                            class="w-full bg-zinc-900 border border-zinc-800 pl-9 pr-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-cyan-500" />
+                    </div>
+                    <div id="inventory-count-badge" class="hidden sm:flex items-center px-3 py-2 bg-zinc-900 border border-zinc-800 text-[10px] font-mono text-cyan-400 uppercase tracking-wider shrink-0">
+                        -- items
+                    </div>
+                </div>
+                <div class="max-w-5xl mx-auto w-full flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+                    <div class="flex items-center gap-1.5 shrink-0" id="inventory-filter-pills">
+                        <button onclick="CuentasUI.setInventoryFilter('all')" data-filter="all" class="inv-pill active">Todos</button>
+                        <button onclick="CuentasUI.setInventoryFilter('available')" data-filter="available" class="inv-pill">Fabricables &gt; 0</button>
+                        <button onclick="CuentasUI.setInventoryFilter('depleted')" data-filter="depleted" class="inv-pill">Sin MP (0)</button>
+                        <button onclick="CuentasUI.setInventoryFilter('stock')" data-filter="stock" class="inv-pill">📦 Stock</button>
+                        <button onclick="CuentasUI.setInventoryFilter('custom')" data-filter="custom" class="inv-pill">🎨 Custom</button>
+                    </div>
+                    <button id="inventory-clear-sel" onclick="CuentasUI.clearInventorySelection()" class="hidden text-[10px] font-mono text-purple-400 hover:text-white uppercase tracking-wider shrink-0 px-2 py-1 border border-purple-500/40 bg-purple-500/10">
+                        Limpiar selección
+                    </button>
+                </div>
+            </div>
+            <div class="flex-1 overflow-y-auto p-4 pb-28 no-scrollbar">
+                <div id="inventory-container" class="max-w-5xl mx-auto w-full grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+            </div>
+        </div>
+
+        <!-- ========================================================= -->
+        <!-- 3. DASHBOARD VIEW                                         -->
+        <!-- ========================================================= -->
+        <div id="view-dashboard" class="absolute inset-0 hidden flex-col animate-fade-in z-40">
+            <div class="p-4 border-b border-zinc-800/90 bg-black/85 backdrop-blur-md sticky top-0 z-20">
+                <div class="max-w-6xl mx-auto w-full flex items-center gap-3">
+                    <button onclick="CuentasUI.switchView('home')"
+                        class="w-10 h-10 bg-zinc-900 border border-zinc-800 hover:border-purple-500 text-zinc-400 hover:text-white flex items-center justify-center transition-colors shrink-0">
+                        <i class="ph ph-arrow-left text-lg"></i>
+                    </button>
+
+                    <!-- Month Picker -->
+                    <div class="relative flex-1 max-w-sm">
+                        <button id="month-picker-btn" onclick="CuentasUI.toggleMonthPicker()"
+                            class="bg-zinc-900 border border-zinc-800 px-3.5 py-2.5 text-xs text-white font-mono uppercase tracking-wider hover:border-purple-500 transition-colors flex items-center gap-2 w-full justify-between">
+                            <span id="month-picker-label" class="truncate">—</span>
+                            <i class="ph ph-caret-down text-purple-400 shrink-0"></i>
+                        </button>
+                        <div id="month-picker-dropdown"
+                            class="hidden absolute top-full left-0 right-0 mt-1 bg-zinc-950 border border-purple-500/50 shadow-2xl shadow-black/80 z-50">
+                            <div class="flex items-center justify-between p-2 border-b border-zinc-800 bg-zinc-900/70">
+                                <button onclick="CuentasUI.changePickerYear(-1)"
+                                    class="w-8 h-8 flex items-center justify-center text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors">
+                                    <i class="ph ph-caret-left"></i>
+                                </button>
+                                <span id="picker-year-label" class="text-sm font-bold text-purple-400 font-mono"></span>
+                                <button onclick="CuentasUI.changePickerYear(1)"
+                                    class="w-8 h-8 flex items-center justify-center text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors">
+                                    <i class="ph ph-caret-right"></i>
+                                </button>
+                            </div>
+                            <div id="picker-months-grid" class="grid grid-cols-3 gap-1 p-2"></div>
+                        </div>
+                    </div>
+
+                    <input type="hidden" id="dashboard-month" />
+
+                    <button onclick="CuentasUI.openMovementForm()"
+                        class="ml-auto px-4 py-2.5 bg-purple-600 hover:bg-purple-500 text-white text-xs font-mono font-bold uppercase tracking-wider flex items-center gap-2 transition-all shadow-[0_0_15px_rgba(176,38,255,0.3)] border border-purple-400/50 cyber-cut-xs shrink-0">
+                        <i class="ph ph-arrows-left-right text-sm"></i>
+                        <span class="hidden sm:inline">Registrar Movimiento</span>
+                        <span class="sm:hidden">Movimiento</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex-1 overflow-y-auto p-4 pb-28 no-scrollbar">
+                <div id="dashboard-container" class="max-w-6xl mx-auto w-full space-y-5"></div>
+            </div>
+
             <button onclick="CuentasUI.openMovementForm()"
-                class="fixed bottom-24 right-6 bg-purple-500 text-black w-14 h-14 rounded-full flex items-center justify-center shadow-[0_0_15px_rgba(168,85,247,0.5)] hover:bg-purple-400 transition-colors z-50 cursor-pointer">
+                title="Registrar Movimiento"
+                class="sm:hidden fixed bottom-6 right-6 bg-purple-600 text-white w-14 h-14 flex items-center justify-center shadow-[0_0_20px_rgba(176,38,255,0.55)] hover:bg-purple-500 transition-colors z-50 cursor-pointer border border-purple-300/50 fab-cyber">
                 <i class="ph ph-plus text-2xl font-bold"></i>
             </button>
         </div>
 
     </div>
 
-    <script src="js/utils.js"></script>
-    <script src="js/components.js"></script>
-    <script src="js/boot.js"></script>
+    <script src="js/utils.js?v=20261221"></script>
+    <script src="js/components.js?v=20261221"></script>
+    <script src="js/boot.js?v=20261221"></script>
 </body>
 
 </html>
